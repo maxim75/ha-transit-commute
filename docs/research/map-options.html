@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bus Map Options</title>
+<meta name="claude:search" content="Three side-by-side mockups of a live bus map card for a Home Assistant transport integration: a schematic route outline, a street map with a bottom sheet, and a hybrid with a stops-away strip and a street map button. Each shows the tracked bus, the rider's stop and arrival time, with trade-offs listed under it. A design option comparison board.">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review board, three options laid out for a decision
+   IDEA a pin-up wall of phone-sized cards, each a working mockup of the same moment
+   PICTURE three map cards showing the same bus, same stop, same minute
+   COLOUR white ground, navy ink, orange route badge and remaining-route, red bus, teal on-time (from the user's card)
+   TYPE Inter Tight 800 + Inter
+   LAYOUT modest title, three equal columns of card + trade-offs; one column on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1222);--ink:light-dark(#141c33,#e9edf6);--mut:light-dark(#5e6680,#9aa3bb);--card:light-dark(#eef0f5,#151d33);--line:light-dark(#dde1ea,#2a3552);--paper:light-dark(#ffffff,#1b2541);--navy:light-dark(#141c33,#dfe5f3);--or:#ff9f0a;--ok:light-dark(#178a7a,#3cc4ad);--bus:light-dark(#e0393e,#ff5a60);--land:light-dark(#f1f0ea,#18213a);--road:light-dark(#ffffff,#26304d);--road2:light-dark(#fbe7b5,#3a3a4a);--park:light-dark(#d7ecd0,#1c3a30);--water:light-dark(#cfe3f5,#142a4a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.4vw,44px);font-weight:800;text-wrap:balance}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{color:var(--mut);max-width:64ch;margin:10px 0 0}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:28px}
+@media(max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.opt{display:flex;flex-direction:column}
+.hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px}
+.hd h2{font-size:22px}
+.pick{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--ink);color:var(--bg);white-space:nowrap}
+.wall{background:var(--card);border-radius:24px;padding:16px}
+.c{background:var(--paper);border-radius:18px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.07);position:relative}
+.pad{padding:16px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sp{justify-content:space-between}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:46px;padding:3px 9px;border-radius:8px;font:800 16px/1.2 "Inter Tight",sans-serif;background:var(--or);color:#141c33}
+.chip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.chip.live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.big{font:800 46px/1 "Inter Tight",sans-serif;letter-spacing:-.03em}
+.unit{font-weight:700;font-size:17px}
+.sub{font-size:13.5px;color:var(--mut)}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--ok);color:#fff;white-space:nowrap}
+.map{display:block;width:100%;height:auto}
+.mapB{position:relative;height:470px}
+.mapB svg{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;right:12px;top:58px;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.zoom span{width:36px;height:36px;display:grid;place-items:center;background:var(--paper);font-weight:700;font-size:18px;border-bottom:1px solid var(--line)}
+.top{position:absolute;left:12px;right:12px;top:12px;display:flex;justify-content:space-between;align-items:center}
+.top .chip{background:var(--paper)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--paper);border-radius:18px 18px 0 0;padding:10px 16px 16px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.attr{position:absolute;right:8px;bottom:138px;font-size:10.5px;color:var(--mut);background:color-mix(in srgb,var(--paper) 80%,transparent);padding:1px 5px;border-radius:4px}
+.strip{position:relative;display:flex;justify-content:space-between;align-items:center;margin:18px 2px 6px}
+.strip::before{content:"";position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:linear-gradient(90deg,var(--line) 0 30%,var(--or) 30% 72%,var(--line) 72%)}
+.strip i{position:relative;width:12px;height:12px;border-radius:50%;background:var(--paper);border:3px solid var(--navy)}
+.strip i.pass{border-color:var(--line)}
+.strip i.bus{width:22px;height:22px;background:var(--bus);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--bus)}
+.strip i.me{width:20px;height:20px;border-radius:5px;background:var(--or);border:3px solid var(--paper);box-shadow:0 0 0 2px var(--or)}
+.lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin-top:12px;border-radius:12px;border:1px solid var(--line);font-weight:600;font-size:15px;background:var(--card)}
+.inset{margin-top:14px;font-size:13px;color:var(--mut);display:flex;gap:10px;align-items:center}
+.inset .mini{flex:none;width:74px;height:110px;border-radius:10px;overflow:hidden;border:2px solid var(--line);background:var(--land)}
+.tr{margin-top:16px;font-size:14.5px}
+.tr h3{font-size:15px;margin:12px 0 4px}
+.tr ul{margin:0;padding-left:18px;color:var(--mut)}
+.tr li{margin-bottom:3px}
+.eff{display:flex;gap:4px;align-items:center;margin-top:12px;font-size:13px;color:var(--mut)}
+.eff b{display:inline-block;width:22px;height:8px;border-radius:2px;background:var(--line)}
+.eff b.on{background:var(--ink)}
+.note{font-size:13px;color:var(--mut);margin-top:26px}
+svg text{font:600 11.5px Inter,sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>Which map should v1 ship?</h1>
+  <p class="lede">Same moment in all three: bus 992 is 3 stops from your stop and arrives in 7 minutes. Passed route is faded, the stretch between the bus and your stop is orange, and the GPS age is always shown.</p>
+
+  <div class="grid">
+
+    <div class="opt">
+      <div class="hd"><h2>A. Schematic</h2><span class="pick">My pick</span></div>
+      <div class="wall"><div class="c">
+        <div class="pad">
+          <div class="row sp"><span class="badge">992</span><span class="chip live">GPS 12 s ago</span></div>
+          <div class="row" style="align-items:baseline;gap:8px;margin-top:12px"><span class="big">7</span><span class="unit">min</span><span class="sub">· 3 stops away</span></div>
+          <div class="sub">At Home stop 07:22 · <span class="pill">On time</span></div>
+        </div>
+        <svg class="map" id="mA" viewBox="0 0 320 300" role="img" aria-label="Schematic route outline with bus and your stop"></svg>
+      </div></div>
+      <div class="tr">
+        <h3>Good</h3><ul><li>Answer first, map second; fits a phone without scrolling.</li><li>No map-tile service, no extra downloads, works offline-ish on wall tablets.</li><li>Builds on the card you already have.</li></ul>
+        <h3>Weak</h3><ul><li>No street names: you recognise the shape, not the corner.</li><li>No pinch-zoom.</li></ul>
+        <div class="eff">Effort <b class="on"></b><b class="on"></b><b></b><b></b><b></b></div>
+      </div>
+    </div>
+
+    <div class="opt">
+      <div class="hd"><h2>B. Street map</h2></div>
+      <div class="wall"><div class="c mapB">
+        <svg id="mB" viewBox="0 0 320 470" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Street map with route, bus and your stop"></svg>
+        <div class="top"><span class="badge">992</span><span class="chip live">GPS 12 s ago</span></div>
+        <div class="zoom" aria-hidden="true"><span>+</span><span>−</span></div>
+        <span class="attr">Map data © contributors</span>
+        <div class="sheet"><div class="grab"></div>
+          <div class="row" style="align-items:baseline;gap:8px"><span class="big" style="font-size:38px">7</span><span class="unit">min</span><span class="sub">· 3 stops away</span></div>
+          <div class="sub">At Home stop 07:22 · <span class="pill">On time</span></div>
+        </div>
+      </div></div>
+      <div class="tr">
+        <h3>Good</h3><ul><li>People see real streets and can tell which corner the bus is on.</li><li>Pinch, zoom and pan; familiar from every transit app.</li></ul>
+        <h3>Weak</h3><ul><li>Needs a tile provider and its usage limits; heavier on wall tablets.</li><li>Map dominates; the answer moves to an overlay.</li><li>Cramped as a small dashboard tile.</li></ul>
+        <div class="eff">Effort <b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b></b></div>
+      </div>
+    </div>
+
+    <div class="opt">
+      <div class="hd"><h2>C. Strip + street map on tap</h2></div>
+      <div class="wall"><div class="c">
+        <div class="pad">
+          <div class="row sp"><span class="badge">992</span><span class="chip live">GPS 12 s ago</span></div>
+          <div class="row" style="align-items:baseline;gap:8px;margin-top:12px"><span class="big">7</span><span class="unit">min</span><span class="sub">· 3 stops away</span></div>
+          <div class="strip" aria-hidden="true"><i class="pass"></i><i class="pass"></i><i class="bus"></i><i></i><i></i><i class="me"></i><i></i></div>
+          <div class="lbl"><span>Passed</span><span>Bus</span><span>Your stop</span></div>
+        </div>
+        <svg class="map" id="mC" viewBox="0 0 320 190" role="img" aria-label="Small schematic route"></svg>
+        <div class="pad" style="padding-top:0">
+          <div class="btn">Open street map</div>
+          <div class="inset"><svg class="mini" id="mI" viewBox="0 0 320 470" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg><span>Tapping opens option B full screen in a pop-up.</span></div>
+        </div>
+      </div></div>
+      <div class="tr">
+        <h3>Good</h3><ul><li>Glance answer and real streets, each where it fits best.</li><li>Strip works as a tiny tile; the street map only loads when asked.</li></ul>
+        <h3>Weak</h3><ul><li>Two map views to build and keep consistent.</li><li>Longest card of the three.</li></ul>
+        <div class="eff">Effort <b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b></div>
+      </div>
+    </div>
+
+  </div>
+  <p class="note">Sample route and times, for illustration. Street map in B and C is a drawn stand-in for real map tiles.</p>
+</div></section>
+
+<script>
+{
+const P=[[34,286],[22,262],[60,226],[46,212],[40,188],[50,166],[80,146],[70,132],[74,112],[104,96],[132,90],[140,70],[166,58],[196,52],[214,44],[236,30],[268,26],[296,12]];
+const STOPS=[0,.07,.15,.24,.33,.47,.58,.72,.85,1],BUS=.36,ME=.72;
+const seg=[];let tot=0;
+for(let i=1;i<P.length;i++){const d=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);seg.push(d);tot+=d}
+const at=(f,T)=>{let d=f*tot;for(let i=0;i<seg.length;i++){if(d<=seg[i]||i===seg.length-1){const t=Math.min(1,d/seg[i]),a=T(P[i]),b=T(P[i+1]);return{x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t,ang:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI}}d-=seg[i]}};
+const part=(f0,f1,T)=>{const out=[];const n=60;for(let k=0;k<=n;k++){const p=at(f0+(f1-f0)*k/n,T);out.push(p.x.toFixed(1)+','+p.y.toFixed(1))}return out.join(' ')};
+const pl=(pts,col,w,extra='')=>`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
+function route(T,s,labels){
+  let h='';
+  h+=pl(part(0,1,T),'var(--line)',12*s);
+  h+=pl(part(0,BUS,T),'color-mix(in srgb,var(--mut) 45%,transparent)',4*s);
+  h+=pl(part(ME,1,T),'var(--navy)',4*s,'opacity=".55"');
+  h+=pl(part(BUS,ME,T),'var(--or)',6*s);
+  for(const f of STOPS){if(f===ME)continue;const p=at(f,T);h+=`<circle cx="${p.x}" cy="${p.y}" r="${3.2*s}" fill="var(--paper)" stroke="${f<BUS?'var(--mut)':'var(--navy)'}" stroke-width="${1.8*s}"/>`}
+  const m=at(ME,T);h+=`<rect x="${m.x-8*s}" y="${m.y-8*s}" width="${16*s}" height="${16*s}" rx="${4*s}" fill="var(--or)" stroke="var(--paper)" stroke-width="${3*s}"/>`;
+  const b=at(BUS,T);
+  h+=`<circle cx="${b.x}" cy="${b.y}" r="${16*s}" fill="var(--bus)" opacity=".18"/>`;
+  h+=`<g transform="translate(${b.x} ${b.y}) rotate(${b.ang})"><path d="M${13*s} 0 L${5*s} ${-5*s} L${5*s} ${5*s}Z" fill="var(--bus)"/></g>`;
+  h+=`<circle cx="${b.x}" cy="${b.y}" r="${8*s}" fill="var(--bus)" stroke="var(--paper)" stroke-width="${3*s}"/>`;
+  if(labels){for(const [f,t,dx,dy,anc] of labels){const p=at(f,T);h+=`<text x="${p.x+dx}" y="${p.y+dy}" text-anchor="${anc}">${t}</text>`}}
+  return h;
+}
+const L=[[ME,'Your stop',14,5,'start'],[BUS,'Bus',-14,4,'end'],[0,'Interchange',10,4,'start'],[1,'Terminus',-6,18,'end']];
+const mA=document.getElementById('mA');
+mA.innerHTML=route(p=>[p[0],p[1]+2],1,L);
+const mC=document.getElementById('mC');
+mC.innerHTML=route(p=>[30+p[0]*.84,8+p[1]*.6],.8,[[ME,'Your stop',12,4,'start']]);
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function base(){
+  let h=`<rect width="320" height="470" fill="var(--land)"/>`;
+  h+=`<path d="M210 0 H320 V120 C300 130 270 112 252 96 C236 80 230 40 210 0Z" fill="var(--water)"/>`;
+  h+=`<path d="M30 300 C70 290 96 318 92 350 C88 380 50 392 26 372 C10 356 8 312 30 300Z" fill="var(--park)"/>`;
+  h+=`<path d="M150 210 C180 204 196 226 186 246 C176 262 150 262 140 246 C132 232 136 214 150 210Z" fill="var(--park)"/>`;
+  for(let i=0;i<14;i++){const y=20+i*34+rnd()*10;h+=`<path d="M-10 ${y} L330 ${y-30+rnd()*20}" stroke="var(--road)" stroke-width="${3+rnd()*2}" fill="none"/>`}
+  for(let i=0;i<10;i++){const x=10+i*34+rnd()*10;h+=`<path d="M${x} -10 L${x+40-rnd()*30} 480" stroke="var(--road)" stroke-width="${3+rnd()*2}" fill="none"/>`}
+  h+=`<path d="M-10 420 C80 380 120 300 180 270 C240 240 280 170 330 150" stroke="var(--road2)" stroke-width="9" fill="none"/>`;
+  h+=`<text x="40" y="350" text-anchor="start">Park</text><text x="150" y="292" text-anchor="start">Main Rd</text>`;
+  return h;
+}
+const TB=p=>[10+p[0]*.95,40+p[1]*1.12];
+const mB=document.getElementById('mB');
+seed=7;mB.innerHTML=base()+route(TB,1,[[ME,'Your stop',14,5,'start'],[BUS,'Bus',-14,4,'end']]);
+const mI=document.getElementById('mI');
+seed=7;mI.innerHTML=base()+route(TB,1.4,null);
+}
+</script>
+</body>
+</html>

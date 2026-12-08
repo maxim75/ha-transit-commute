@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commute Integration Research</title>
+<meta name="claude:search" content="Research and UX concepts for a Home Assistant public transport integration. Compares existing transit integrations and cards, lists daily commuter scenarios, and shows mockups of leave-by cards, journey strips, departure boards, live vehicle views and lock-screen updates. Reads like a product discovery brief with a route-line diagram of a commuter's day.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a product discovery brief, dense but scannable
+   IDEA a transit line diagram: the commuter's day drawn as a route of stations, each station a UI surface
+   PICTURE the day-line at the top; below it, working mockups of each card in the user's own visual style
+   COLOUR white ground, navy ink, orange route badge, teal on-time, red late (taken from the user's own card)
+   TYPE Inter Tight 700/800 display + Inter text
+   LAYOUT title across the top, day-line full width beneath; mockups in a two-column gallery, one column on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1222);--ink:light-dark(#141c33,#e9edf6);--mut:light-dark(#5e6680,#9aa3bb);--card:light-dark(#f3f4f8,#161f36);--line:light-dark(#dde1ea,#2a3552);--or:#ff9f0a;--ok:light-dark(#178a7a,#3cc4ad);--late:light-dark(#d93a40,#ff6b70);--navy:light-dark(#141c33,#e9edf6);--paper:light-dark(#ffffff,#1b2541)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800;text-wrap:balance;max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:10px;text-wrap:balance}
+h3{font-size:19px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit;text-underline-offset:3px}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--card)}
+.lede{font-size:18px;color:var(--mut);max-width:62ch;margin-top:14px}
+.note{font-size:13px;color:var(--mut)}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:14px;font-weight:600;white-space:nowrap}
+.nav a{text-decoration:none;color:var(--mut)}.nav a:hover{color:var(--ink)}
+@media(min-width:900px){.nav{position:sticky;top:0;background:var(--bg);z-index:5}}
+html{scroll-padding-top:64px}
+/* day line */
+.day{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-top:34px;position:relative}
+.day::before{content:"";position:absolute;left:8%;right:8%;top:58px;height:8px;border-radius:4px;background:var(--navy)}
+.st{position:relative;text-align:center;padding:0 6px}
+.st time{display:block;font:800 22px/1 "Inter Tight",sans-serif;height:40px}
+.dot{width:28px;height:28px;margin:0 auto 14px;border-radius:50%;background:var(--bg);border:6px solid var(--navy);position:relative;z-index:1}
+.st.hot .dot{border-color:var(--or);box-shadow:0 0 0 6px color-mix(in srgb,var(--or) 25%,transparent)}
+.st.warn .dot{border-color:var(--late)}
+.st b{display:block;font-size:15px}
+.st span{display:block;font-size:13px;color:var(--mut);margin-top:2px}
+.surf{display:inline-block;margin-top:8px;font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--card);border:1px solid var(--line)}
+@media(max-width:760px){.day{grid-template-columns:1fr;gap:18px}.day::before{left:13px;right:auto;top:10px;bottom:10px;width:8px;height:auto}.st{display:grid;grid-template-columns:36px 58px 1fr;text-align:left;align-items:start;padding:0}.st time{font-size:18px;height:auto;padding-top:5px;grid-column:2;grid-row:1}.dot{margin:0;grid-column:1;grid-row:1/3}.st div{grid-column:3;grid-row:1/3}}
+/* findings */
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:22px}
+.f{padding:18px;border-radius:14px;background:var(--paper);border:1px solid var(--line)}
+.f strong{display:block;font:700 18px/1.2 "Inter Tight",sans-serif;margin-bottom:6px}
+.f p{font-size:15px;margin:0;color:var(--mut)}
+/* table */
+.scroll{overflow-x:auto;margin-top:18px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:860px}
+th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mut);font-size:13px;background:var(--card)}
+td:first-child{font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.y{color:var(--ok);font-weight:700}.n{color:var(--mut)}.p{color:var(--or);font-weight:700}
+/* scenarios */
+.sc{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:20px}
+.s{border-left:4px solid var(--navy);padding:6px 0 6px 16px}
+.s h3{font-size:17px}
+.s p{font-size:15px;margin:0 0 6px}
+.s .q{font-style:italic;color:var(--ink)}
+.s small{font-size:13px;color:var(--mut);display:block}
+/* mockups */
+.gal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;margin-top:24px}
+@media(max-width:820px){.gal{grid-template-columns:1fr}}
+.mk h3{margin-top:14px}.mk p{font-size:15px;color:var(--mut)}
+.mk ul{margin:6px 0 0;padding-left:18px;font-size:14.5px;color:var(--mut)}
+.frame{background:var(--card);border-radius:22px;padding:18px}
+.c{background:var(--paper);border-radius:18px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:44px;padding:3px 9px;border-radius:8px;font:800 15px/1.2 "Inter Tight",sans-serif;background:var(--or);color:#141c33;white-space:nowrap}
+.badge.t{background:#f08a24}.badge.m{background:#1b8a8f;color:#fff}.badge.f{background:#4e9f3d;color:#fff}.badge.l{background:#d63a3a;color:#fff}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--ok);color:#fff;white-space:nowrap}
+.pill.late{background:var(--late)}.pill.ghost{background:transparent;color:var(--mut);border:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.big{font:800 clamp(44px,7vw,64px)/1 "Inter Tight",sans-serif;letter-spacing:-.03em}
+.sub{font-size:14px;color:var(--mut)}
+.opts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.opt{flex:1 1 90px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px}
+.opt b{display:block;font:800 18px/1.2 "Inter Tight",sans-serif}
+.legs{display:flex;align-items:center;gap:6px;margin:14px 0 8px;flex-wrap:wrap}
+.walk{font-size:13px;color:var(--mut);white-space:nowrap}
+.bar{height:8px;border-radius:4px;background:var(--line);margin:12px 0 6px;display:flex;overflow:hidden}
+.bar i{display:block;height:100%}
+.tl{display:grid;grid-template-columns:max-content 1fr max-content;gap:6px 12px;font-size:14px;margin-top:10px}
+.tl .t{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl .d{color:var(--late);font-weight:700;white-space:nowrap}
+.dep{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px 12px;align-items:center;font-size:15px}
+.dep .m{font:800 20px/1 "Inter Tight",sans-serif;text-align:right;white-space:nowrap}
+.dep .m small{font:500 12px Inter,sans-serif;color:var(--mut)}
+.dep .dst small{display:block;font-size:12.5px;color:var(--mut)}
+.rt{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:1px}
+.strip{position:relative;display:flex;justify-content:space-between;align-items:center;margin:22px 4px 6px}
+.strip::before{content:"";position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:linear-gradient(90deg,var(--line) 0 18%,var(--navy) 18% 100%)}
+.strip i{position:relative;width:12px;height:12px;border-radius:50%;background:var(--paper);border:3px solid var(--navy)}
+.strip i.pass{border-color:var(--line)}
+.strip i.bus{width:22px;height:22px;background:var(--late);border:4px solid var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--late) 30%,transparent)}
+.strip i.me{width:20px;height:20px;border-radius:5px;background:var(--or);border:3px solid var(--paper)}
+.lbl{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut)}
+.phone{background:linear-gradient(160deg,#28324f,#0d1222);border-radius:26px;padding:22px 16px;color:#fff}
+.phone .clock{text-align:center;font:700 54px/1 "Inter Tight",sans-serif;margin:4px 0 18px;opacity:.92}
+.la{background:rgba(20,24,38,.82);border-radius:20px;padding:14px 16px;backdrop-filter:blur(6px)}
+.la .sub{color:#b8bfd3}
+.la .prog{height:6px;border-radius:3px;background:#3a4363;margin-top:12px;overflow:hidden}.la .prog i{display:block;height:100%;width:62%;background:var(--or)}
+.alert{border-radius:14px;padding:14px 16px;background:color-mix(in srgb,var(--late) 12%,var(--paper));border:1px solid color-mix(in srgb,var(--late) 40%,transparent)}
+.alert b{color:var(--late)}
+.wall{background:#0b1020;color:#f2f4fa;border-radius:18px;padding:20px}
+.wall .big{color:#fff}
+.wall .sub{color:#aab2c8}
+/* architecture */
+.arch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px;align-items:stretch}
+@media(max-width:820px){.arch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.arch{grid-template-columns:1fr}}
+.ly{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;font-size:14.5px}
+.ly h3{font-size:16px}
+.ly ul{margin:6px 0 0;padding-left:18px;color:var(--mut)}
+.ly code{font-size:13px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:20px}
+@media(max-width:820px){.two{grid-template-columns:1fr}}
+.two ul{padding-left:20px;margin:6px 0}.two li{margin-bottom:6px}
+code{font-size:.92em;background:var(--card);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+ol.q li{margin-bottom:10px}
+</style>
+</head>
+<body>
+<nav class="nav" aria-label="Sections"><a href="#day">Commuter day</a><a href="#landscape">Existing integrations</a><a href="#scenarios">Scenarios</a><a href="#concepts">UI concepts</a><a href="#map">Your map card</a><a href="#model">Extensible model</a><a href="#library">Library gaps</a><a href="#next">Open questions</a></nav>
+
+<section class="band" id="day"><div class="wrap">
+  <h1>Commuters think in journeys, not stops</h1>
+  <p class="lede">Every transit integration for Home Assistant today answers “what leaves stop X next?”. The question a commuter actually has is “when do I need to leave, and is my trip OK?”. Build around the journey, and let stops, maps and boards hang off it.</p>
+  <div class="day" role="list" aria-label="A commuter's weekday and which surface answers each moment">
+    <div class="st" role="listitem"><time>06:45</time><i class="dot"></i><div><b>Wake up</b><span>Is anything broken today?</span><em class="surf">Morning brief / TTS</em></div></div>
+    <div class="st hot" role="listitem"><time>07:12</time><i class="dot"></i><div><b>Leave in 4 min</b><span>Bus 992 is 3 stops away</span><em class="surf">Hallway tablet</em></div></div>
+    <div class="st" role="listitem"><time>07:16</time><i class="dot"></i><div><b>Walking</b><span>Countdown follows me</span><em class="surf">Lock-screen live update</em></div></div>
+    <div class="st warn" role="listitem"><time>07:31</time><i class="dot"></i><div><b>Train delayed</b><span>Connection at risk, next one +9 min</span><em class="surf">Actionable notification</em></div></div>
+    <div class="st" role="listitem"><time>17:20</time><i class="dot"></i><div><b>Heading home</b><span>Direction flips automatically</span><em class="surf">Phone widget</em></div></div>
+    <div class="st" role="listitem"><time>18:05</time><i class="dot"></i><div><b>Almost home</b><span>Lights and heating on</span><em class="surf">Automation trigger</em></div></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="landscape"><div class="wrap">
+  <h2>What exists today: plenty of sensors, no commute product</h2>
+  <p>I looked at the core integrations, the main HACS projects and the regional cards. The pattern is consistent: one integration per network, each modelling a stop, each paired with its own card.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Project</th><th>Model</th><th>Setup</th><th>Real-time times</th><th>Vehicle position</th><th>Trip planning</th><th>Alerts</th><th>Multi-network</th><th>Own card</th></tr></thead>
+    <tbody>
+      <tr><td>Transport NSW (core)</td><td>One stop, next departure in minutes, filter by route/destination</td><td>YAML, stop IDs by hand</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td><td class="n">No</td><td class="n">NSW only</td><td class="n">No</td></tr>
+      <tr><td>PyTransportNSWv2 based sensors</td><td>Origin → destination trip, occupancy, vehicle lat/lon where given</td><td>Custom component</td><td class="y">Yes</td><td class="p">Partial</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">NSW only</td><td class="n">No</td></tr>
+      <tr><td>GTFS (core)</td><td>Static timetable between two stops</td><td>YAML + large feed file</td><td class="n">No</td><td class="n">No</td><td class="n">No</td><td class="n">No</td><td class="y">Any GTFS</td><td class="n">No</td></tr>
+      <tr><td>gtfs2 (HACS)</td><td>Route stops, local stops around a person/zone</td><td class="y">UI</td><td class="y">Yes (GTFS-RT)</td><td class="p">GeoJSON for map card</td><td class="n">No</td><td class="y">Yes</td><td class="y">Any GTFS</td><td class="n">No</td></tr>
+      <tr><td>ha-gtfs-rt / v2</td><td>Route + stop departures</td><td>YAML</td><td class="y">Yes</td><td class="p">Optional</td><td class="n">No</td><td class="n">No</td><td class="y">Any GTFS-RT</td><td class="n">No</td></tr>
+      <tr><td>OpenPublicTransport</td><td>Stop departure board</td><td class="y">UI: provider → search stop</td><td class="y">Yes</td><td class="n">No</td><td class="p">Trip layout</td><td class="n">Varies</td><td class="y">28 providers + Transitous</td><td class="y">4 layouts</td></tr>
+      <tr><td>ha-departures</td><td>Stop departures (EFA / Transitous)</td><td class="y">UI</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td><td class="n">No</td><td class="y">Many</td><td class="y">Yes</td></tr>
+      <tr><td>Swiss public transport (core)</td><td>A → B connections</td><td class="y">UI</td><td class="y">Yes</td><td class="n">No</td><td class="y">Yes</td><td class="n">No</td><td class="n">CH only</td><td class="p">Community</td></tr>
+      <tr><td>Regional cards</td><td>HVV, Entur, HASL, Wiener Linien LED, National Rail, IDFM…</td><td>Varies</td><td class="y">Yes</td><td class="n">Rare</td><td class="n">Rare</td><td class="p">Some</td><td class="n">One each</td><td class="y">Yes</td></tr>
+    </tbody>
+  </table></div>
+  <div class="find">
+    <div class="f"><strong>Stop-centric everywhere</strong><p>Users wire up two or three stop sensors and template “leave by” themselves. Nobody adds the walk to the stop or the connection between legs.</p></div>
+    <div class="f"><strong>Setup is the top complaint</strong><p>Hunting stop IDs, YAML, and NSW’s “destination must match the terminus” filter that returns N/A when trains short-run.</p></div>
+    <div class="f"><strong>Maps are do-it-yourself</strong><p>gtfs2 writes GeoJSON files to <code>www/</code> for a map card. No project ships a purpose-built “where is my bus” view.</p></div>
+    <div class="f"><strong>One network, one card</strong><p>OpenPublicTransport proves demand for a provider abstraction with one card. Nobody has done that with journeys and vehicle tracking.</p></div>
+    <div class="f"><strong>New surface: lock screen</strong><p>The HA iOS app 2026.9 added Live Activities (Android: Live Updates). A transit countdown is the textbook use, and no integration targets it yet.</p></div>
+    <div class="f"><strong>Disruptions hide in attributes</strong><p>Delay and alert data exist but are not first-class: no binary sensor, no event, no headline on the card.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="scenarios"><div class="wrap">
+  <h2>Nine commuter moments the product must answer</h2>
+  <p>Each is a question asked at a specific time, in a specific place, with one glance. The surface matters as much as the data.</p>
+  <div class="sc">
+    <div class="s"><h3>1. Leave-by</h3><p class="q">“When do I have to walk out the door?”</p><p>Next catchable departure minus walk time, plus the two after it as fallbacks.</p><small>Hallway tablet, phone widget, voice</small></div>
+    <div class="s"><h3>2. Morning check</h3><p class="q">“Is anything broken on my line today?”</p><p>Alerts filtered to my journeys only; trackwork on my line this weekend.</p><small>Morning brief, TTS on the speaker at 06:45</small></div>
+    <div class="s"><h3>3. Where is it now?</h3><p class="q">“Is the bus really coming, or is it a ghost?”</p><p>Live GPS position, stops away, age of the last update. Scheduled-only shown as such.</p><small>Map card, tap-through from the leave-by card</small></div>
+    <div class="s"><h3>4. Connection at risk</h3><p class="q">“Will I make the train at the interchange?”</p><p>Compare leg 1 arrival with leg 2 departure; warn under the minimum transfer time, offer the next pairing.</p><small>Actionable notification</small></div>
+    <div class="s"><h3>5. Disruption detour</h3><p class="q">“Line is down, what now?”</p><p>Re-plan from my location with the trip planner; show the best alternative and its cost in minutes.</p><small>Notification → card</small></div>
+    <div class="s"><h3>6. Going home</h3><p class="q">“Same trip, reversed, after work.”</p><p>The card flips direction by time of day or by which zone I am in. No second dashboard.</p><small>Phone widget, Apple Watch</small></div>
+    <div class="s"><h3>7. On the way</h3><p class="q">“How long until my stop?”</p><p>Countdown to arrival keeps running after boarding; arrival time shared with the household.</p><small>Lock-screen live update</small></div>
+    <div class="s"><h3>8. Household</h3><p class="q">“Kids’ school bus, partner’s ferry.”</p><p>Several people’s journeys on one wall screen; each person sees only theirs on their phone.</p><small>Wall tablet, per-person views</small></div>
+    <div class="s"><h3>9. Automations</h3><p class="q">“Do something when the bus is close.”</p><p>Triggers: bus 5 stops away, leave-by in 5 min, delay over 10 min, I boarded, I’m 10 min from home.</p><small>Blueprints shipped with the integration</small></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="concepts"><div class="wrap">
+  <h2>Seven UI concepts, one design language</h2>
+  <p>All mockups reuse the look of your existing card: white surfaces, navy ink, the orange route badge and teal status. Sample times and stops, for illustration only.</p>
+  <div class="gal">
+
+    <div class="mk"><div class="frame"><div class="c">
+      <div class="row" style="justify-content:space-between"><div class="row"><span class="badge">992</span><span class="sub">Home → Office</span></div><span class="pill">On time</span></div>
+      <div style="margin-top:16px" class="sub">Leave home in</div>
+      <div class="row" style="align-items:baseline;gap:8px"><span class="big">4</span><span style="font-size:20px;font-weight:700">min</span><span class="sub">· 07:16, 6 min walk</span></div>
+      <div class="sub" style="margin-top:4px">Bus departs 07:22 · arrive office 08:04</div>
+      <div class="opts"><div class="opt"><b>07:31</b>leave · +9 min</div><div class="opt"><b>07:46</b>leave · arrive 08:27</div><div class="opt"><b>T1 only</b>walk 14 min</div></div>
+    </div></div>
+    <h3>A. Leave-by card (the hero)</h3>
+    <p>One number that already includes the walk. Under it, the fallbacks, so the “missed it” moment is never a dead end.</p>
+    <ul><li>Colour of the number changes: navy → orange under 3 min → red “run”.</li><li>Tap opens the live map for that exact trip.</li></ul></div>
+
+    <div class="mk"><div class="frame"><div class="c">
+      <div class="row" style="justify-content:space-between"><b>Home → Office</b><span class="pill late">+4 min</span></div>
+      <div class="legs"><span class="walk">Walk 6 →</span><span class="badge">992</span><span class="walk">→</span><span class="badge t">T1</span><span class="walk">→ Walk 5</span></div>
+      <div class="bar" aria-hidden="true"><i style="width:12%;background:var(--line)"></i><i style="width:30%;background:var(--or)"></i><i style="width:6%;background:var(--late)"></i><i style="width:42%;background:#f08a24"></i><i style="width:10%;background:var(--line)"></i></div>
+      <div class="tl"><span class="t">07:22</span><span>Bus 992 from Home stop</span><span class="d">+2</span><span class="t">07:44</span><span>Interchange · 3 min to change</span><span class="d">tight</span><span class="t">07:47</span><span>T1 from Platform 2 · board cars 5–8</span><span></span><span class="t">08:08</span><span>Arrive Office</span><span class="d">+4</span></div>
+    </div></div>
+    <h3>B. Journey strip</h3>
+    <p>The whole trip as one proportional bar, legs in their line colours, the transfer gap drawn in red when it shrinks below the safe minimum.</p>
+    <ul><li>Train car guidance from the API shown inline.</li><li>Folds to the leave-by card on narrow screens.</li></ul></div>
+
+    <div class="mk"><div class="frame"><div class="c">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><b>Home stop</b><span class="sub">Platform A · 120 m</span></div>
+      <div class="dep">
+        <span class="badge">992</span><span class="dst"><span class="rt"></span>Interchange<small>3 stops away · seats free</small></span><span class="m">6<small> min</small></span>
+        <span class="badge">M54</span><span class="dst"><span class="rt"></span>City<small>Standing room</small></span><span class="m">11<small> min</small></span>
+        <span class="badge">992</span><span class="dst">Interchange<small>Scheduled</small></span><span class="m">21<small> min</small></span>
+        <span class="badge l">L2</span><span class="dst"><span class="rt"></span>Randwick<small>Cancelled</small></span><span class="m" style="color:var(--late)">—</span>
+      </div>
+    </div></div>
+    <h3>C. Departure board</h3>
+    <p>The classic stop view, done right: green dot only when the time is live, occupancy in words, cancellations kept visible rather than silently dropped.</p>
+    <ul><li>Filter by line and direction picked from a list, not typed terminus names.</li><li>“Board” layout option for wall screens.</li></ul></div>
+
+    <div class="mk"><div class="frame"><div class="c">
+      <div class="row" style="justify-content:space-between"><span class="badge">992</span><span class="sub">GPS 12 s ago</span></div>
+      <div class="row" style="align-items:baseline;gap:8px;margin-top:12px"><span class="big">3</span><span style="font-size:18px;font-weight:700">stops away</span><span class="sub">· at your stop 07:22</span></div>
+      <div class="strip" aria-hidden="true"><i class="pass"></i><i class="pass"></i><i class="bus"></i><i></i><i></i><i class="me"></i><i></i></div>
+      <div class="lbl"><span>Passed</span><span>Bus now</span><span>Your stop</span><span>Next</span></div>
+    </div></div>
+    <h3>D. “Where is my bus” strip</h3>
+    <p>The question is distance in stops and minutes, not geography. A straightened line answers it in a glance; the full map stays one tap away.</p>
+    <ul><li>Grey for passed stops, bus pulses only when GPS is fresh.</li><li>Works for trains and ferries unchanged.</li></ul></div>
+
+    <div class="mk"><div class="frame" style="background:transparent;padding:0"><div class="phone">
+      <div class="clock">7:17</div>
+      <div class="la"><div class="row" style="justify-content:space-between"><div class="row"><span class="badge">992</span><b>Home stop</b></div><span style="font:800 28px/1 'Inter Tight',sans-serif">5 min</span></div>
+      <div class="sub" style="margin-top:6px">Bus is 3 stops away · walk 4 min · on time</div><div class="prog"><i></i></div></div>
+    </div></div>
+    <h3>E. Lock-screen live update</h3>
+    <p>Started by an automation when you leave home, updated every 30 to 60 seconds, ended when you board or the trip ends.</p>
+    <ul><li>Uses the companion app’s Live Activities / Live Updates.</li><li>After boarding it switches to “arrive 08:08”.</li></ul></div>
+
+    <div class="mk"><div class="frame"><div class="alert">
+      <div class="row" style="justify-content:space-between"><b>T1 delayed 12 min</b><span class="pill ghost">Your 07:47</span></div>
+      <p style="margin:8px 0 10px;font-size:15px">Signal repairs near the city. Your bus still connects, but you’ll arrive 08:20.</p>
+      <div class="row"><span class="pill">Leave 07:08 instead → 08:06</span><span class="pill ghost">Details</span></div>
+    </div></div>
+    <h3>F. Disruption, with an answer</h3>
+    <p>Only alerts that touch my saved journeys. Each one says the impact in minutes and offers the re-planned option.</p>
+    <ul><li>Exposed as a binary sensor plus an event entity.</li><li>Notification actions: “show alternative”, “mute today”.</li></ul></div>
+
+    <div class="mk" style="grid-column:1/-1"><div class="frame"><div class="wall">
+      <div class="row" style="justify-content:space-between"><b style="font-size:18px">Tuesday morning</b><span class="sub">All journeys normal except one</span></div>
+      <div class="two" style="margin-top:14px;gap:16px">
+        <div><div class="sub">Alex · Office</div><div class="row" style="align-items:baseline;gap:8px"><span class="big">4</span><b>min</b><span class="badge">992</span><span class="badge t">T1</span></div></div>
+        <div><div class="sub">Sam · School</div><div class="row" style="align-items:baseline;gap:8px"><span class="big" style="color:#ff6b70">12</span><b>min</b><span class="badge f">F3</span><span class="sub">ferry +6</span></div></div>
+      </div>
+    </div></div>
+    <h3>G. Hallway wall view</h3>
+    <p>Readable from three metres: one row per person, only the next decision. Night palette so it can stay on all day.</p></div>
+
+  </div>
+</div></section>
+
+<section class="band" id="map"><div class="wrap">
+  <h2>Notes on your current map card</h2>
+  <p>The route outline is attractive and the summary below it is clear. A few things would make it answer the question faster.</p>
+  <div class="two">
+    <ul>
+      <li><b>Two numbers that disagree.</b> “7 min to stop” below and “8m” in the ring. “8m” also reads as eight metres. If the ring is the data age, label it “GPS 8 min ago” and turn it grey or red when stale.</li>
+      <li><b>The answer sits below the fold.</b> The map takes about 70% of the card; on a phone the “7 min” is off-screen. Lead with the number, then the map.</li>
+      <li><b>Travelled versus remaining.</b> Fade the part of the route the bus has already passed; draw the bus-to-stop section in the accent colour.</li>
+    </ul>
+    <ul>
+      <li><b>Legend colours.</b> The legend dots are all grey, while the bus is red and the stop orange. Draw each legend mark in its real colour, or drop the legend.</li>
+      <li><b>“1 live”</b> is ambiguous. “1 bus tracked” says it.</li>
+      <li><b>Orientation.</b> No basemap is fine for a glance, but two or three faint suburb or interchange labels help. Optionally a direction arrow on the bus from the feed’s bearing.</li>
+      <li><b>Several buses.</b> When 2+ vehicles are on route, show the one that will reach your stop first in full colour and others muted.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band alt" id="model"><div class="wrap">
+  <h2>An extensible model: providers below, journeys on top</h2>
+  <p>Separate the data source from the product. NSW is the first provider; the cards, entities and automations never know which provider they talk to, only what it can do.</p>
+  <div class="arch">
+    <div class="ly"><h3>1. Provider</h3>One adapter per source, declaring capabilities.<ul><li><code>TfNSW</code> (first)</li><li>Generic GTFS + GTFS-RT</li><li>Transitous worldwide fallback</li><li>Flags: realtime, positions, planner, occupancy, alerts, car guidance</li></ul></div>
+    <div class="ly"><h3>2. Places</h3>Stops and platforms, found by search or “near me / near home zone”.<ul><li>No hand-typed IDs</li><li>Shared polling per stop</li></ul></div>
+    <div class="ly"><h3>3. Journeys</h3>The commute: origin, destination, preferred lines, walk times, active days and hours, reverse trip.<ul><li>One HA device per journey</li><li>Owned by a person</li></ul></div>
+    <div class="ly"><h3>4. Surfaces</h3>Entities, one card with layouts, live updates, blueprints.<ul><li>Card hides what a provider can’t do</li></ul></div>
+  </div>
+  <div class="two">
+    <div><h3>Entities per journey</h3><ul>
+      <li><code>sensor.*_leave_by</code> (timestamp), <code>sensor.*_next_departure</code>, <code>sensor.*_arrival</code></li>
+      <li><code>sensor.*_delay</code> (duration), <code>sensor.*_status</code> (enum: on_time, late, cancelled, disrupted)</li>
+      <li><code>binary_sensor.*_disruption</code>, <code>event.*_changed</code> for delay jumps and cancellations</li>
+      <li><code>device_tracker.*_vehicle</code> for the tracked bus, so the native map card and zones work too</li>
+    </ul></div>
+    <div><h3>Services and polling</h3><ul>
+      <li><code>plan_trip</code> as a response service, usable from scripts and voice</li>
+      <li><code>track_vehicle</code> to start or stop following a specific trip</li>
+      <li>Poll fast only inside a journey’s active window and when someone is home or travelling; slow or stop otherwise</li>
+      <li>One shared vehicle-feed fetch per mode, filtered for every journey, to stay inside the API’s daily quota</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="library"><div class="wrap">
+  <h2>What tfnsw_trip_planner needs for this</h2>
+  <p>The client already covers stop search, trips (with leg coordinates for drawing routes), departures, alerts, car guidance and GTFS-RT positions. Three gaps block the concepts above.</p>
+  <div class="find">
+    <div class="f"><strong>Trip ID on departures</strong><p><code>StopEvent</code> does not expose the real-time trip ID from the departure’s properties, so a departure can’t be joined to its vehicle in the positions feed. Matching by route suffix finds every 992, not mine.</p></div>
+    <div class="f"><strong>Cancellations and occupancy</strong><p>The departure API returns cancelled flags and crowding levels that are not modelled yet. Both drive concept C and the status sensor.</p></div>
+    <div class="f"><strong>Async and feed size</strong><p>HA prefers async I/O; the client uses <code>requests</code>, so it needs an executor wrapper or an async variant. The bus positions feed is about 1,000 vehicles per call and should be fetched once and shared.</p></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="next"><div class="wrap">
+  <h2>Questions that shape the first version</h2>
+  <ol class="q">
+    <li><b>Who is it for first:</b> you and your household, or every HA user in NSW? A personal tool can ship the hallway view first; a public HACS release has to win on setup.</li>
+    <li><b>Map or no map in v1?</b> The leave-by card and stops-away strip answer most moments; the geographic map is the most work for the least frequent question.</li>
+    <li><b>Card scope:</b> one custom card with layouts, or entities designed to look good on HA’s built-in tile and map cards first?</li>
+    <li><b>Second provider:</b> which city follows NSW decides whether the generic GTFS-RT adapter is v1 or v2.</li>
+  </ol>
+  <p class="note" style="margin-top:20px">Sources: <a href="https://www.home-assistant.io/integrations/transport_nsw">Transport NSW (HA)</a> · <a href="https://community.home-assistant.io/t/transport-nsw-sydney-bus-ferry-and-train-schedule/44567?page=3">TfNSW forum thread</a> · <a href="https://pypi.org/project/PyTransportNSWv2/0.5.3">PyTransportNSWv2</a> · <a href="https://www.home-assistant.io/integrations/gtfs">GTFS (HA)</a> · <a href="https://github.com/vingerha/gtfs2">gtfs2</a> · <a href="https://github.com/mark1foley/ha-gtfs-rt-v2">ha-gtfs-rt-v2</a> · <a href="https://community.home-assistant.io/t/openpublictransport-real-time-departures-for-28-european-transit-providers-in-home-assistant/1012905">OpenPublicTransport</a> · <a href="https://community.home-assistant.io/t/public-transport-departures-integration/902401">ha-departures</a> · <a href="https://www.home-assistant.io/integrations/swiss_public_transport">Swiss public transport</a> · <a href="https://community.home-assistant.io/t/wiener-linien-austria-integration-and-led-lovelace-card/1006046">Wiener Linien LED card</a> · <a href="https://companion.home-assistant.io/docs/notifications/live-activities">HA Live Activities</a> · <a href="https://github.com/maxim75/tfnsw_trip_planner">tfnsw_trip_planner</a></p>
+</div></section>
+</body>
+</html>
