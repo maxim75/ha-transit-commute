@@ -59,7 +59,7 @@ def _candidate(snapshot: JourneySnapshot | None, now: datetime) -> Leg | None:
     departure = leg.departure
     if not leg.realtime_trip_id or departure is None:
         return None
-    if departure - now > TRACKING_HORIZON:
+    if departure - now > TRACKING_HORIZON or departure + DEPARTED_GRACE < now:
         return None
     return leg
 
@@ -68,22 +68,24 @@ def select_trip(
     prev: TrackedTrip | None, snapshot: JourneySnapshot | None, now: datetime
 ) -> TrackedTrip | None:
     """Return the trip to track now, sticky across departure and boarding."""
+    leg = _candidate(snapshot, now)
     if prev is not None:
+        if leg is not None and leg.realtime_trip_id == prev.trip_id:
+            return replace(prev, leg=leg)
         if prev.boarded:
             end = prev.leg.arrival or prev.leg.departure
             if end is not None and now <= end + ARRIVED_GRACE:
                 return prev
         else:
             dep = prev.leg.departure
-            if dep is not None and dep <= now <= dep + DEPARTED_GRACE:
-                return prev
-    leg = _candidate(snapshot, now)
+            if dep is not None and now <= dep + DEPARTED_GRACE:
+                earlier = leg is not None and leg.departure is not None and leg.departure < dep
+                if not earlier:
+                    return prev
     if leg is None:
         return None
     trip_id = leg.realtime_trip_id
     assert trip_id is not None
-    if prev is not None and prev.trip_id == trip_id:
-        return replace(prev, leg=leg)
     return TrackedTrip(leg=leg, trip_id=trip_id)
 
 
@@ -107,7 +109,7 @@ def observe(
     departure = trip.leg.departure
     close = (
         departure is not None
-        and now >= departure
+        and (vehicle.updated or now) >= departure
         and here is not None
         and distance_m(here[0], here[1], vehicle.latitude, vehicle.longitude) <= BOARDED_RADIUS_M
     )

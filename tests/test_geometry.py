@@ -87,3 +87,14 @@ def test_approximate_outline_needs_coordinates():
     leg = make_leg(origin=Place("1", "o", 1.0, 2.0), destination=Place("2", "d", 1.5, 2.5))
     got = approximate_outline(leg)
     assert got is not None and got.approximate and len(got.points) == 2 and len(got.stops) == 2
+
+
+def test_pick_outline_missing_shape_falls_back_to_spatial():
+    leg = make_leg(
+        origin=Place("C", "C", STOPS[2].latitude, LON),
+        destination=Place("D", "D", STOPS[3].latitude, LON),
+    )
+    broken = RouteOutline("r", "nsw:1", {}, {"t1": "gone"}, {})
+    good = outline("fwd", STOPS)
+    assert pick_outline(leg, (broken, "gone"), [good]).stops == STOPS
+    assert pick_outline(leg, (broken, "gone"), []) is None

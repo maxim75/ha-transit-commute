@@ -47,7 +47,7 @@ def pick_outline(
     candidates: Iterable[RouteOutline],
 ) -> Outline | None:
     """Choose the outline for a leg: its own trip's shape, else a direction-aware match."""
-    if by_trip is not None:
+    if by_trip is not None and by_trip[1] in by_trip[0].shapes:
         outline, shape_id = by_trip
         return Outline(
             points=tuple(outline.shapes[shape_id]),

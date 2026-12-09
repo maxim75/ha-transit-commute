@@ -49,11 +49,12 @@ def test_select_trip_requirements():
 
 def test_select_trip_follows_best_until_departure():
     prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
-    new = select_trip(prev, snapshot_of(leg("t2")), T(7, 51))
+    new = select_trip(prev, snapshot_of(leg("t2", dep=T(7, 58), arr=T(8, 20))), T(7, 51))
     assert new.trip_id == "t2" and not new.boarded
     same = select_trip(prev, snapshot_of(leg("t1", dep_est=T(8, 2))), T(7, 51))
     assert same.trip_id == "t1" and same.leg.departure == T(8, 2)
-    assert select_trip(prev, None, T(7, 51)) is None
+    assert select_trip(prev, None, T(7, 51)).trip_id == "t1"
+    assert select_trip(prev, None, T(8, 4)) is None
 
 
 def test_departed_trip_kept_for_grace():
@@ -138,3 +139,102 @@ def test_match_vehicles_ignores_no_fix_and_lists_route_others():
     assert match.trip_id == "t1" and [v.trip_id for v in others] == ["t2"]
     assert match_vehicles("zz", vs) == (None, ())
     assert match_vehicles("t4", vs) == (None, ())
+
+
+def test_dropped_trip_stays_until_expiry_then_later_takes_over():
+    prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
+    only_t2 = snapshot_of(leg("t2", dep=T(8, 10), arr=T(8, 40)))
+    for now in (T(7, 59) + timedelta(seconds=30), T(8, 0), T(8, 3)):
+        assert select_trip(prev, only_t2, now).trip_id == "t1"
+    assert select_trip(prev, only_t2, T(8, 3) + timedelta(seconds=1)).trip_id == "t2"
+    trip = select_trip(prev, only_t2, T(8, 1))
+    trip = observe(trip, veh(T(8, 1)), person(), None, T(8, 1))
+    trip = observe(
+        trip,
+        veh(
+            T(
+                8,
+                1,
+            )
+            + timedelta(seconds=20)
+        ),
+        person(),
+        None,
+        T(8, 1),
+    )
+    assert trip.boarded
+
+
+def test_earlier_candidate_replaces_prev():
+    prev = select_trip(None, snapshot_of(leg("t1", dep=T(8, 10), arr=T(8, 40))), T(7, 50))
+    assert (
+        select_trip(prev, snapshot_of(leg("t2", dep=T(8, 5), arr=T(8, 35))), T(7, 51)).trip_id
+        == "t2"
+    )
+
+
+def test_same_id_refreshes_departed_leg_before_boarding():
+    prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
+    s = snapshot_of(leg("t1", dep_est=T(8, 5)))
+    near = person(lat=-33.9 + 55 / 111_195)
+    trip = select_trip(prev, s, T(8, 1))
+    for sec in (0, 20):
+        t = T(8, 1) + timedelta(seconds=sec)
+        trip = select_trip(trip, s, t)
+        trip = observe(trip, veh(t), near, None, t)
+    assert not trip.boarded
+    for t in (T(8, 5) + timedelta(seconds=1), T(8, 5) + timedelta(seconds=21)):
+        trip = select_trip(trip, s, t)
+        trip = observe(trip, veh(t), near, None, t)
+    assert trip.boarded
+
+
+def test_candidate_rejects_long_departed_leg():
+    assert select_trip(None, snapshot_of(leg(dep=T(8, 0))), T(8, 4)) is None
+
+
+def test_reading_before_departure_does_not_count_after_it():
+    trip = TrackedTrip(leg=leg(), trip_id="t1")
+    trip = observe(trip, veh(T(7, 59)), person(), None, T(8, 1))
+    assert trip.close_updates == 0
+
+
+def test_boarded_radius_boundary_inclusive():
+    from custom_components.transit_commute.position import distance_m
+
+    lat = -33.9 + 0.0013
+    d = distance_m(-33.9, 151.0, lat, 151.0)
+    assert 140 < d < 150
+    trip = observe(
+        TrackedTrip(leg=leg(), trip_id="t1"), veh(T(8, 1), lat=lat), person(), None, T(8, 1)
+    )
+    assert trip.close_updates == 1
+    far = -33.9 + 0.0014
+    assert distance_m(-33.9, 151.0, far, 151.0) > 150
+    trip = observe(
+        TrackedTrip(leg=leg(), trip_id="t1"), veh(T(8, 1), lat=far), person(), None, T(8, 1)
+    )
+    assert trip.close_updates == 0
+
+
+def test_new_trip_resets_and_same_id_keeps_state():
+    prev = replace(
+        select_trip(None, snapshot_of(leg("t1", dep=T(8, 10), arr=T(8, 40))), T(7, 50)),
+        boarded=True,
+        approaching=True,
+        close_updates=2,
+    )
+    same = select_trip(prev, snapshot_of(leg("t1", dep=T(8, 10), dep_est=T(8, 11))), T(8, 12))
+    assert same.boarded and same.approaching and same.close_updates == 2
+    new = select_trip(
+        replace(prev, boarded=False),
+        snapshot_of(leg("t2", dep=T(8, 5), arr=T(8, 35))),
+        T(7, 51),
+    )
+    assert new.trip_id == "t2" and not new.approaching and new.close_updates == 0
+
+
+def test_match_vehicles_caps_others():
+    vs = [veh(T(8, 0), trip="t0")] + [veh(T(8, 0), trip=f"x{i}") for i in range(30)]
+    _, others = match_vehicles("t0", vs)
+    assert len(others) == 20
