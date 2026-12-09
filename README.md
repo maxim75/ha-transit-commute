@@ -101,6 +101,34 @@ The `transit_commute/details` websocket command returns the outline as `geometry
 
 Without the `route_shapes` product on your key, nothing is downloaded.
 
+## Dashboard card
+
+The integration serves its own Lovelace card and registers it automatically. You do not add a resource entry. If you added a Lovelace resource for this card by hand (for example `/transit_commute/transit-commute-card.js` under **Settings > Dashboards > Resources**), remove it, so the card is not loaded twice. HACS users may need a browser refresh (hard reload) after updating so the new card file loads.
+
+To add it: **Edit dashboard > Add card**, search for **Transit Commute**, then pick a layout and a journey in the editor. No YAML is needed. The editor lists your journeys and stop boards by name. Choosing a journey also selects its paired return trip, which you can change or clear; with two journeys the card shows whichever suits the time of day.
+
+Layouts:
+
+- **Leave by**: the leave-by time and the next departures at a glance.
+- **Journey**: the full trip with legs, status and alerts.
+- **Departure board**: upcoming departures at a stop board.
+- **Live map**: the route and the live vehicle, tap to switch to the journey details.
+
+For reference, the card's YAML:
+
+```yaml
+type: custom:transit-commute-card
+layout: leave_by        # leave_by (default), journey, board or map
+journeys:               # one or two journey ids (not for board)
+  - 01JABCDEF...
+board: 01JXYZ...        # stop board id, for layout: board
+max_departures: 8       # board only, default 8
+```
+
+The card reads the integration through Home Assistant's websocket and never calls Transport for NSW itself. It refreshes every 20 seconds for a journey and every 30 seconds for a board, and only while the card is on screen and the page is visible. A stop board is polled only while a card shows it, or while an active journey starts at that stop.
+
+The card is never blank. While loading it shows its title and "Loading…". If the journey or stop board was deleted, it asks you to edit the card. If Home Assistant cannot be reached, it keeps the last data with a "Connection lost" chip. Missing live data or route outlines reduce what is shown instead of causing an error.
+
 ## Privacy
 
 Your position stays in Home Assistant. Trip planning uses stop IDs only. The one call that sends coordinates is the optional "near" stop search during setup, and it sends coordinates rounded to three decimal places (about 100 m). Boarded detection compares your phone's GPS with the vehicle's position inside Home Assistant; your position is never sent to Transport for NSW. Your API key is stored in the config entry and is never logged.
