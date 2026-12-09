@@ -342,7 +342,12 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         self.config = config
         self._journeys = journeys
         self._watched_until: datetime | None = None
-        self.has_fetched = False
+        self._fetched_at: datetime | None = None
+
+    @property
+    def fetched_at(self) -> datetime | None:
+        """When the departures now held were fetched; None when holding none."""
+        return self._fetched_at
 
     def mark_watched(self) -> None:
         """Keep polling for BOARD_WATCH from now."""
@@ -359,9 +364,11 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
 
     async def _async_fetch(self) -> tuple[Departure, ...]:
         if not self._should_poll():
-            return self.data if self.data is not None else ()
+            # Departures kept from an earlier poll would soon be hours old.
+            self._fetched_at = None
+            return ()
         departures = await self.provider.async_departures(self.config.stop.id)
-        self.has_fetched = True
+        self._fetched_at = dt_util.utcnow()
         lines = self.config.lines
         return tuple(d for d in departures if not lines or d.line_id in lines)
 

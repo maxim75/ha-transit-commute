@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.transit_commute.models import Capability
+from custom_components.transit_commute.providers import ProviderConnectionError
 from tests.helpers import (
     T,
     board_subentry,
@@ -62,6 +66,68 @@ async def test_details_board_marks_watched_and_fetches(
     assert dep["estimated"] == T(12, 6).isoformat() and dep["platform"] == "2"
     assert board._should_poll()
     assert len([c for c in fake_provider.calls if c[0] == "async_departures"]) == 1
+
+
+async def test_details_board_refetches_when_older_than_interval(
+    hass, hass_ws_client, fake_provider, freezer
+):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [make_departure(planned=T(12, 5))]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    client = await hass_ws_client(hass)
+    request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
+
+    def fetches() -> int:
+        return len([c for c in fake_provider.calls if c[0] == "async_departures"])
+
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    assert fetches() == 1
+
+    freezer.tick(timedelta(seconds=30))  # fresh enough: no new fetch
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    assert fetches() == 1
+
+    # The scheduled poll fails, so the departures held are now too old.
+    fake_provider.raise_on["async_departures"] = ProviderConnectionError("down")
+    freezer.tick(timedelta(seconds=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert fetches() == 2
+    fake_provider.raise_on.clear()
+    fake_provider.departures = [make_departure(planned=T(12, 7))]
+    freezer.tick(timedelta(seconds=11))  # past the refresh debouncer's cooldown
+    await client.send_json_auto_id(request)
+    res = (await client.receive_json())["result"]
+    assert fetches() == 3
+    assert res["departures"][0]["planned"] == T(12, 7).isoformat()
+
+
+async def test_details_board_refetches_after_watch_lapses(
+    hass, hass_ws_client, fake_provider, freezer
+):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [make_departure(planned=T(15, 0))]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    client = await hass_ws_client(hass)
+    request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+
+    for _ in range(3):  # the watch lapses; scheduled polls drop the departures
+        freezer.tick(timedelta(minutes=1, seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert board.data == ()
+
+    client = await hass_ws_client(hass)  # a fresh connection after the clock jump
+    await client.send_json_auto_id(request)
+    res = (await client.receive_json())["result"]
+    assert len([c for c in fake_provider.calls if c[0] == "async_departures"]) == 3
+    assert res["departures"][0]["planned"] == T(15, 0).isoformat()
 
 
 async def test_details_not_found(hass, hass_ws_client, fake_provider, loaded_entry):

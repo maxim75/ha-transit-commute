@@ -169,7 +169,8 @@ async def test_board_polls_only_when_watched_or_origin_active(hass, fake_provide
     freezer.tick(timedelta(minutes=2, seconds=1))
     await board.async_refresh()
     assert len(_calls(fake_provider, "async_departures")) == 1
-    assert board.data == tuple(fake_provider.departures)
+    assert board.data == ()  # the lapsed board drops its old departures
+    assert board.fetched_at is None
 
     # The journey from this stop is active: the board polls unwatched.
     freezer.move_to("2026-12-09T08:00:00+11:00")

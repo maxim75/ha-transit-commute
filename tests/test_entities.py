@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.transit_commute.binary_sensor import DisruptionBinarySensor
 from custom_components.transit_commute.const import ATTRIBUTION
@@ -74,7 +77,8 @@ async def test_no_service_state(hass, fake_provider, freezer):
     assert hass.states.get("sensor.home_to_work_delay").state == "unknown"
 
 
-async def test_board_next_skips_cancelled(hass, fake_provider):
+async def test_board_next_skips_cancelled(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T07:55:00+11:00")
     fake_provider.departures = [
         make_departure(planned=T(8, 0), cancelled=True),
         make_departure(planned=T(8, 10), headsign="City", line="440"),
@@ -100,6 +104,40 @@ async def test_entities_belong_to_subentry_device(hass, fake_provider, freezer):
     entry = registry.async_get("sensor.home_to_work_leave_by")
     assert entry.unique_id == f"{coordinator.subentry_id}_leave_by"
     assert entry.config_subentry_id == coordinator.subentry_id
+
+
+async def test_board_next_skips_departed(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [
+        make_departure(planned=T(11, 50), estimated=T(11, 58), line="gone"),
+        make_departure(planned=T(12, 5), line="440"),
+    ]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    board.mark_watched()
+    await board.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.railway_square_next_departure")
+    assert dt_util.parse_datetime(state.state) == T(12, 5)
+    assert state.attributes["line"] == "440"
+
+
+async def test_board_after_watch_lapses_is_unknown(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [make_departure(planned=T(14, 0))]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    board.mark_watched()
+    await board.async_refresh()
+    await hass.async_block_till_done()
+    entity_id = "sensor.railway_square_next_departure"
+    assert dt_util.parse_datetime(hass.states.get(entity_id).state) == T(14, 0)
+
+    freezer.tick(timedelta(minutes=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert board.data == ()
+    assert hass.states.get(entity_id).state == "unknown"
 
 
 def test_titles_unrecorded():

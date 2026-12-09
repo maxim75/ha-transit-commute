@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from .coordinator import BoardCoordinator, JourneyCoordinator, JourneySnapshot
@@ -152,7 +153,7 @@ class JourneySensor(TransitCommuteEntity[JourneyCoordinator], SensorEntity):
 
 
 class BoardNextSensor(TransitCommuteEntity[BoardCoordinator], SensorEntity):
-    """The next departure that is not cancelled."""
+    """The next departure that is not cancelled and hasn't left."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
@@ -160,7 +161,15 @@ class BoardNextSensor(TransitCommuteEntity[BoardCoordinator], SensorEntity):
         super().__init__(coordinator, coordinator.subentry_id, title, "next")
 
     def _next(self) -> Departure | None:
-        return next((d for d in self.coordinator.data if not d.is_cancelled), None)
+        now = dt_util.utcnow()
+        return next(
+            (
+                d
+                for d in self.coordinator.data
+                if not d.is_cancelled and d.departure is not None and d.departure >= now
+            ),
+            None,
+        )
 
     @property
     def native_value(self) -> datetime | None:

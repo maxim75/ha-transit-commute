@@ -6,8 +6,9 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import BOARD_INTERVAL, DOMAIN
 from .serialize import board_details, journey_details
 
 
@@ -34,7 +35,8 @@ async def websocket_details(
             return
         if (board := data.boards.get(subentry_id)) is not None:
             board.mark_watched()
-            if not board.has_fetched:
+            fetched = board.fetched_at
+            if fetched is None or dt_util.utcnow() - fetched >= BOARD_INTERVAL:
                 await board.async_request_refresh()
             connection.send_result(msg["id"], board_details(board, data.capabilities))
             return
