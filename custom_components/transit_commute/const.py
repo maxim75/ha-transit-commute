@@ -23,6 +23,7 @@ VEHICLE_INTERVAL = timedelta(seconds=20)
 TRACKING_HORIZON = timedelta(minutes=30)
 DEPARTED_GRACE = timedelta(minutes=3)
 ARRIVED_GRACE = timedelta(minutes=2)
+BOARDED_MAX_OVERRUN = timedelta(minutes=45)
 BOARDED_RADIUS_M = 150
 BOARDED_UPDATES = 2
 APPROACHING_STOPS = 2

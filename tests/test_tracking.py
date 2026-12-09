@@ -15,7 +15,7 @@ from custom_components.transit_commute.tracking import (
     select_trip,
 )
 
-from .helpers import T, make_leg, make_option, snap
+from .helpers import DEST, T, make_leg, make_option, snap
 
 
 def leg(trip="t1", dep=None, arr=None, **kw):
@@ -30,8 +30,13 @@ def veh(updated, lat=-33.9, lon=151.0, trip="t1", route="r1"):
     return Vehicle(trip, route, lat, lon, None, updated)
 
 
-def person(lat=-33.9, lon=151.0, acc=10):
-    return State("person.max", "not_home", {"latitude": lat, "longitude": lon, "gps_accuracy": acc})
+def person(lat=-33.9, lon=151.0, acc=10, at=None):
+    return State(
+        "person.max",
+        "not_home",
+        {"latitude": lat, "longitude": lon, "gps_accuracy": acc},
+        last_updated=at or T(8, 0),
+    )
 
 
 def test_select_trip_within_horizon():
@@ -64,11 +69,70 @@ def test_departed_trip_kept_for_grace():
     assert select_trip(prev, nxt, T(8, 4)).trip_id == "t2"
 
 
-def test_boarded_kept_until_arrival_even_if_inactive():
+def test_boarded_kept_until_arrived_even_if_inactive():
     prev = replace(select_trip(None, snapshot_of(leg("t1")), T(7, 50)), boarded=True)
     inactive = snapshot_of(leg("t2"), active=False)
-    assert select_trip(prev, inactive, T(8, 31)).trip_id == "t1"
-    assert select_trip(prev, inactive, T(8, 33)) is None
+    assert select_trip(prev, inactive, T(8, 33)).trip_id == "t1"
+    arrived = replace(prev, reached=True, arrived_at=T(8, 31))
+    assert select_trip(arrived, inactive, T(8, 33)).trip_id == "t1"
+    assert select_trip(arrived, inactive, T(8, 33) + timedelta(seconds=1)) is None
+
+
+def ride():
+    """A boarded trip arriving 08:20 at DEST (-33.90, 151.0)."""
+    return TrackedTrip(leg=leg(arr=T(8, 20), destination=DEST), trip_id="t1", boarded=True)
+
+
+def test_late_boarded_trip_outlives_frozen_arrival_until_it_passes_destination():
+    trip = ride()
+    nxt = snapshot_of(leg("t2", dep=T(8, 30), arr=T(8, 50)))
+    # 4 min late: still short of the destination well after the frozen arrival.
+    trip = observe(trip, veh(T(8, 23), lat=-33.85), person(), None, T(8, 23))
+    assert not trip.reached and trip.arrived_at is None
+    assert select_trip(trip, nxt, T(8, 23)).trip_id == "t1"
+    trip = observe(trip, veh(T(8, 24), lat=-33.899), person(), None, T(8, 24))
+    assert trip.reached and trip.arrived_at is None
+    trip = observe(trip, veh(T(8, 25), lat=-33.92), person(), None, T(8, 25))
+    assert trip.arrived_at == T(8, 25)
+    assert select_trip(trip, nxt, T(8, 27)).trip_id == "t1"
+    assert select_trip(trip, nxt, T(8, 27) + timedelta(seconds=1)).trip_id == "t2"
+
+
+def test_vehicle_gone_after_reached_sets_arrived_at():
+    trip = observe(ride(), veh(T(8, 19), lat=-33.9), person(), None, T(8, 19))
+    assert trip.reached
+    trip = observe(trip, None, person(), None, T(8, 21))
+    assert trip.arrived_at == T(8, 21)
+    # Arrival is recorded once.
+    assert observe(trip, veh(T(8, 22), lat=-33.95), None, None, T(8, 22)).arrived_at == T(8, 21)
+
+
+def test_vehicle_gone_before_reached_does_not_arrive():
+    trip = observe(ride(), None, person(), None, T(8, 21))
+    assert not trip.reached and trip.arrived_at is None
+
+
+def test_unboarded_trip_never_reaches():
+    trip = TrackedTrip(leg=leg(destination=DEST), trip_id="t1")
+    trip = observe(trip, veh(T(7, 50), lat=-33.9), None, None, T(7, 50))
+    assert not trip.reached
+
+
+def test_boarded_hard_cap():
+    trip = ride()
+    nxt = snapshot_of(leg("t2", dep=T(9, 10), arr=T(9, 40)))
+    assert select_trip(trip, nxt, T(9, 5)).trip_id == "t1"
+    assert select_trip(trip, None, T(9, 5) + timedelta(seconds=1)) is None
+    late_arrival = replace(trip, reached=True, arrived_at=T(9, 4))
+    assert select_trip(late_arrival, None, T(9, 5) + timedelta(seconds=1)) is None
+
+
+def test_stale_person_fix_before_departure_does_not_count():
+    trip = TrackedTrip(leg=leg(), trip_id="t1")
+    stale = person(at=T(7, 59))
+    for t in (T(8, 1), T(8, 2), T(8, 3)):
+        trip = observe(trip, veh(t), stale, None, t)
+    assert trip.close_updates == 0 and not trip.boarded
 
 
 def test_not_boarded_before_departure():
@@ -176,7 +240,7 @@ def test_earlier_candidate_replaces_prev():
 def test_same_id_refreshes_departed_leg_before_boarding():
     prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
     s = snapshot_of(leg("t1", dep_est=T(8, 5)))
-    near = person(lat=-33.9 + 55 / 111_195)
+    near = person(lat=-33.9 + 55 / 111_195, at=T(8, 5))
     trip = select_trip(prev, s, T(8, 1))
     for sec in (0, 20):
         t = T(8, 1) + timedelta(seconds=sec)

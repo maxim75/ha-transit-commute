@@ -381,3 +381,53 @@ async def test_vehicle_events_ignore_mute(hass, fake_provider):
     await _push(hass, entry, sid, _tracking())
     await _push(hass, entry, sid, _tracking(approaching=True))
     assert fired == ["vehicle_approaching"]
+
+
+async def test_ride_end_does_not_announce_next_bus(hass, fake_provider, freezer):
+    """An on-time ride ends after arrival; the next bus from home is not announced."""
+    from tests.helpers import (
+        JOURNEY_DATA,
+        make_option,
+        start,
+        store_outline,
+        trip_leg,
+        veh,
+    )
+
+    freezer.move_to("2026-12-09T08:04:00+11:00")
+    data = JOURNEY_DATA | {"owner": "person.max"}
+    entry = await start(hass, fake_provider, leg=trip_leg(dep=T(8, 3)), data=data)
+    store_outline(entry)
+    hass.states.async_set(
+        "person.max", "not_home", {"latitude": -33.805, "longitude": 151.0, "gps_accuracy": 10}
+    )
+    (sid,) = entry.runtime_data.journeys
+    vehicles = entry.runtime_data.vehicles
+    fired = _record_events(hass)
+
+    async def at(when, *fleet):
+        freezer.move_to(when)
+        fake_provider.vehicles = {"buses": list(fleet)}
+        await vehicles.async_refresh()
+        await hass.async_block_till_done()
+
+    for sec in (0, 20):
+        await at(T(8, 4) + timedelta(seconds=sec), veh(updated=T(8, 4) + timedelta(seconds=sec)))
+    assert fired == ["vehicle_approaching", "boarded"]
+    # The planner lists the next bus, already near the origin.
+    fake_provider.options = [make_option(trip_leg("t2", dep=T(8, 40)))]
+    entry.runtime_data.journeys[sid].data = snap(options=tuple(fake_provider.options))
+    near_origin = veh("t2", lat=-33.805, updated=T(8, 22))
+    await at(T(8, 22), veh(lat=-33.90, updated=T(8, 22)), near_origin)
+    await at(T(8, 23), near_origin)  # our bus has left the feed: arrived
+    for minute in (25, 26, 28):
+        await at(T(8, minute), replace_updated(near_origin, T(8, minute)))
+    assert entry.runtime_data.journeys[sid].data.options  # the next bus is catchable
+    assert fired == ["vehicle_approaching", "boarded"]
+    assert sid not in vehicles.data
+
+
+def replace_updated(vehicle, when):
+    from dataclasses import replace
+
+    return replace(vehicle, updated=when)

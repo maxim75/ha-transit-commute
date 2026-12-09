@@ -8,6 +8,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.transit_commute.const import DOMAIN, STALE_AFTER
+from custom_components.transit_commute.coordinator import JourneyCoordinator
 from custom_components.transit_commute.models import (
     Capability,
 )
@@ -185,3 +186,103 @@ async def test_first_refresh_uses_stored_outline(hass, hass_storage, fake_provid
     (tracking,) = entry.runtime_data.vehicles.data.values()
     assert tracking.outline is not None and not tracking.outline.approximate
     assert tracking.stops_away == 1
+
+
+PERSON = {"latitude": -33.805, "longitude": 151.0, "gps_accuracy": 10}
+
+
+async def _board(hass, fake_provider, freezer):
+    """Track the 08:03 bus (arrives 08:23 at DEST) and board it at 08:04:20."""
+    freezer.move_to("2026-12-09T08:04:00+11:00")
+    data = JOURNEY_DATA | {"owner": "person.max"}
+    entry = await start(hass, fake_provider, leg=trip_leg(dep=T(8, 3)), data=data)
+    hass.states.async_set("person.max", "not_home", PERSON)
+    vehicles = entry.runtime_data.vehicles
+    for sec in (0, 20):
+        freezer.move_to(T(8, 4) + timedelta(seconds=sec))
+        fake_provider.vehicles = {"buses": [veh(updated=T(8, 4) + timedelta(seconds=sec))]}
+        await vehicles.async_refresh()
+    (sid,) = entry.runtime_data.journeys
+    assert vehicles.data[sid].boarded
+    # The planner now lists only the next bus.
+    entry.runtime_data.journeys[sid].data = snap(
+        options=(make_option(trip_leg("t2", dep=T(8, 30))),)
+    )
+    return entry, sid
+
+
+async def _at(hass, fake_provider, freezer, vehicles, when, *fleet):
+    freezer.move_to(when)
+    fake_provider.vehicles = {"buses": [*fleet, veh("t2", lat=-33.81, updated=when)]}
+    fake_provider.calls.clear()
+    await vehicles.async_refresh()
+    return vehicles.data
+
+
+async def test_late_boarded_bus_tracked_until_it_passes_destination(hass, fake_provider, freezer):
+    entry, sid = await _board(hass, fake_provider, freezer)
+    vehicles = entry.runtime_data.vehicles
+    # 4 min late: well past the frozen 08:23 arrival + grace, still riding.
+    data = await _at(
+        hass, fake_provider, freezer, vehicles, T(8, 26), veh(lat=-33.85, updated=T(8, 26))
+    )
+    assert data[sid].trip_id == "2618621" and data[sid].boarded
+    data = await _at(
+        hass, fake_provider, freezer, vehicles, T(8, 28), veh(lat=-33.90, updated=T(8, 28))
+    )
+    assert data[sid].trip_id == "2618621"
+    data = await _at(
+        hass, fake_provider, freezer, vehicles, T(8, 29), veh(lat=-33.92, updated=T(8, 29))
+    )
+    assert vehicles._trips[sid].arrived_at == T(8, 29)
+    data = await _at(hass, fake_provider, freezer, vehicles, T(8, 31))
+    assert data[sid].trip_id == "2618621"
+    # Past arrival + grace: the ride ends and the next bus is not tracked.
+    later = T(8, 31) + timedelta(seconds=20)
+    data = await _at(hass, fake_provider, freezer, vehicles, later)
+    assert sid not in data and not vehicle_calls(fake_provider)
+    data = await _at(hass, fake_provider, freezer, vehicles, T(8, 32))
+    assert sid not in data and not vehicle_calls(fake_provider)
+
+
+async def test_done_latch_clears_when_journey_goes_inactive(hass, fake_provider, freezer):
+    entry, sid = await _board(hass, fake_provider, freezer)
+    vehicles = entry.runtime_data.vehicles
+    coord = entry.runtime_data.journeys[sid]
+    await _at(hass, fake_provider, freezer, vehicles, T(8, 22), veh(lat=-33.90, updated=T(8, 22)))
+    await _at(hass, fake_provider, freezer, vehicles, T(8, 23))  # bus gone: arrived 08:23
+    data = await _at(hass, fake_provider, freezer, vehicles, T(8, 26))
+    assert sid not in data and sid in vehicles._done
+    next_bus = coord.data
+    coord.data = snap(active=False)
+    data = await _at(hass, fake_provider, freezer, vehicles, T(8, 27))
+    assert data == {} and vehicles._done == set()
+    coord.data = next_bus
+    data = await _at(hass, fake_provider, freezer, vehicles, T(8, 28))
+    assert data[sid].trip_id == "t2" and not data[sid].boarded
+
+
+async def test_failed_cycle_does_not_commit_latch(hass, fake_provider, freezer):
+    entry, sid = await _board(hass, fake_provider, freezer)
+    vehicles = entry.runtime_data.vehicles
+    await _at(hass, fake_provider, freezer, vehicles, T(8, 22), veh(lat=-33.90, updated=T(8, 22)))
+    await _at(hass, fake_provider, freezer, vehicles, T(8, 23))
+    # A second journey still needs a feed call this cycle, and that call fails.
+    other = JourneyCoordinator(
+        hass,
+        entry,
+        "other",
+        entry.runtime_data.journeys[sid].config,
+        fake_provider,
+        entry.runtime_data.alerts,
+        None,
+    )
+    other.data = entry.runtime_data.journeys[sid].data
+    entry.runtime_data.journeys["other"] = other
+    fake_provider.raise_on["async_vehicles"] = ProviderConnectionError("down")
+    freezer.move_to(T(8, 26))
+    await vehicles.async_refresh()
+    assert vehicles._done == set() and vehicles._trips[sid].trip_id == "2618621"
+    del fake_provider.raise_on["async_vehicles"]
+    await vehicles.async_refresh()
+    assert vehicles._done == {sid} and set(vehicles.data) == {"other"}

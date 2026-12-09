@@ -12,10 +12,12 @@ from homeassistant.core import State
 from .const import (
     APPROACHING_STOPS,
     ARRIVED_GRACE,
+    BOARDED_MAX_OVERRUN,
     BOARDED_RADIUS_M,
     BOARDED_UPDATES,
     DEPARTED_GRACE,
     MAX_ROUTE_VEHICLES,
+    ROUTE_MATCH_RADIUS_M,
     TRACKING_HORIZON,
 )
 from .geometry import Outline
@@ -36,6 +38,11 @@ class TrackedTrip:
     close_updates: int = 0
     last_reading: datetime | None = None
     approaching: bool = False
+    # A boarded trip ends on arrival seen from the vehicle: it came within
+    # ROUTE_MATCH_RADIUS_M of the destination (reached), then moved away or
+    # left the feed (arrived_at).
+    reached: bool = False
+    arrived_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +74,14 @@ def _candidate(snapshot: JourneySnapshot | None, now: datetime) -> Leg | None:
     return leg
 
 
+def _ride_over(trip: TrackedTrip, now: datetime) -> bool:
+    """Whether a boarded trip has ended: arrived and past the grace, or past the hard cap."""
+    if trip.arrived_at is not None and now > trip.arrived_at + ARRIVED_GRACE:
+        return True
+    end = trip.leg.arrival or trip.leg.departure
+    return end is not None and now > end + BOARDED_MAX_OVERRUN
+
+
 def select_trip(
     prev: TrackedTrip | None, snapshot: JourneySnapshot | None, now: datetime
 ) -> TrackedTrip | None:
@@ -76,8 +91,9 @@ def select_trip(
         if leg is not None and leg.realtime_trip_id == prev.trip_id:
             return replace(prev, leg=leg)
         if prev.boarded:
-            end = prev.leg.arrival or prev.leg.departure
-            if end is not None and now <= end + ARRIVED_GRACE:
+            # The planner stops listing a departed trip, so its arrival time
+            # is frozen: end on arrival seen from the vehicle instead.
+            if not _ride_over(prev, now):
                 return prev
         else:
             dep = prev.leg.departure
@@ -100,7 +116,7 @@ def observe(
     stops_away: int | None,
     now: datetime,
 ) -> TrackedTrip:
-    """Fold one vehicle reading into the trip's approaching and boarded state."""
+    """Fold one vehicle reading into the trip's approaching, boarded and arrival state."""
     approaching = trip.approaching or (stops_away is not None and stops_away <= APPROACHING_STOPS)
     if (
         vehicle is None
@@ -108,23 +124,44 @@ def observe(
         or vehicle.updated is None
         or vehicle.updated == trip.last_reading
     ):
-        return replace(trip, approaching=approaching)
+        return _arrival(replace(trip, approaching=approaching), vehicle, now)
     here = gps_position(person)
     departure = trip.leg.departure
     close = (
         departure is not None
+        and person is not None
+        and person.last_updated >= departure
         and (vehicle.updated or now) >= departure
         and here is not None
         and distance_m(here[0], here[1], vehicle.latitude, vehicle.longitude) <= BOARDED_RADIUS_M
     )
     close_updates = trip.close_updates + 1 if close else 0
-    return replace(
+    trip = replace(
         trip,
         approaching=approaching,
         last_reading=vehicle.updated,
         close_updates=close_updates,
         boarded=trip.boarded or close_updates >= BOARDED_UPDATES,
     )
+    return _arrival(trip, vehicle, now)
+
+
+def _arrival(trip: TrackedTrip, vehicle: Vehicle | None, now: datetime) -> TrackedTrip:
+    """Record a boarded trip reaching its destination, then leaving it."""
+    if not trip.boarded or trip.arrived_at is not None:
+        return trip
+    if vehicle is None:
+        # The vehicle left the feed: after the destination, that is arrival.
+        return replace(trip, arrived_at=now) if trip.reached else trip
+    dest = trip.leg.destination
+    if not vehicle.has_fix or dest.latitude is None or dest.longitude is None:
+        return trip
+    away = distance_m(vehicle.latitude, vehicle.longitude, dest.latitude, dest.longitude)
+    if away <= ROUTE_MATCH_RADIUS_M:
+        return trip if trip.reached else replace(trip, reached=True)
+    if trip.reached:
+        return replace(trip, arrived_at=vehicle.updated or now)
+    return trip
 
 
 def match_vehicles(

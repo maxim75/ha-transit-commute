@@ -408,6 +408,10 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
         self._timetables = timetables
         self._capabilities = capabilities
         self._trips: dict[str, TrackedTrip] = {}
+        # Journeys whose boarded ride has ended: no more tracking until the
+        # journey goes inactive, so the next bus from home is not announced
+        # mid-ride or after arrival.
+        self._done: set[str] = set()
 
     def _stale_data(self) -> dict[str, Tracking] | None:
         if self.data is None:
@@ -420,12 +424,26 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
         now = dt_util.now()
         trips: dict[str, TrackedTrip] = {}
         owners: dict[str, str | None] = {}
+        done: set[str] = set()
         for sid, coord in self._journeys().items():
-            if (trip := select_trip(self._trips.get(sid), coord.data, now)) is not None:
+            active = coord.data is not None and coord.data.active
+            if not active:
+                pass  # the window is over: clear the latch
+            elif sid in self._done:
+                done.add(sid)
+                continue
+            prev = self._trips.get(sid)
+            trip = select_trip(prev, coord.data, now)
+            if prev is not None and prev.boarded and (trip is None or trip.trip_id != prev.trip_id):
+                # The ride has ended: done for this window.
+                if active:
+                    done.add(sid)
+                continue
+            if trip is not None:
                 trips[sid] = trip
                 owners[sid] = coord.config.owner
         if not trips:
-            self._trips = {}
+            self._trips, self._done = {}, done
             return {}
 
         feeds_of: dict[str, tuple[str, ...]] = {}
@@ -463,7 +481,7 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
                 approaching=trip.approaching,
                 boarded=trip.boarded,
             )
-        self._trips = new_trips
+        self._trips, self._done = new_trips, done
         return result
 
 
