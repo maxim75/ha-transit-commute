@@ -56,6 +56,17 @@ Per journey:
 
 Per stop board: `sensor.<s>_next_departure` (timestamp of the next departure).
 
+## Live tracking
+
+While a journey is active, the integration follows the vehicle of its next departure from up to 30 minutes before it leaves. It fires `vehicle_approaching` once the vehicle is two stops away or closer, and `boarded` once your phone's GPS has been within 150 m of the vehicle for two readings after departure. It uses only GPS fixes taken after the departure time.
+
+- **Before boarding:** if you don't board, tracking moves to the next departure a few minutes after this one leaves.
+- **After boarding:** tracking ends when the vehicle has reached your destination and moved on, or has left the live feed, plus two minutes. A late vehicle stays tracked until then. If the vehicle never passes within 300 m of the destination, tracking ends 45 minutes after the planned arrival.
+- **After the ride:** the journey tracks no other vehicle until its window ends, so the next departure from your origin is not announced after you have boarded.
+- **Stops away** comes from the route outline. If you board at the route's first stop, it stays unknown before departure, because the vehicle is not yet on the route.
+- **Reloads:** reloading the integration, or editing a journey or stop board (which reloads it), during a ride forgets the boarded state, so `boarded` may be announced again.
+- **Journeys from an earlier version:** journeys created before route outlines and live tracking were added don't know their lines' timetable routes. Open **Reconfigure** on each such journey once and save it to get route outlines and stops away.
+
 ## Plan a trip from scripts and voice
 
 The `transit_commute.plan_trip` action returns trip options (it only responds with data, it changes nothing).
@@ -76,10 +87,11 @@ A numeric `origin` or `destination` is used as a stop ID as-is, without a lookup
 
 To draw the route and count stops on the map, the integration keeps the outline of every line your saved journeys use. It downloads the public timetable bundle for the line's mode (bus, train, ferry and so on) from Transport for NSW and stores only those lines' shapes and stop order, simplified.
 
-- **When:** when a journey with new lines is saved, and then weekly. Each weekly check is conditional, so an unchanged bundle is not downloaded again. The check runs in the background once a day and only downloads when a bundle is due.
+- **When:** about a minute after Home Assistant starts or a journey with new lines is saved, and then weekly. Each weekly check is conditional, so an unchanged bundle is not downloaded again. The check runs in the background once a day and only downloads when a bundle is due. If Transport for NSW refuses or rate-limits a download, it is tried again after 15, 30 and 60 minutes, then at the next daily check.
 - **Size:** the bus bundle is large and can take several minutes on a Raspberry Pi. Journey updates keep running meanwhile.
 - **Disk:** a bundle is downloaded only if it would leave at least its own size free. If there is not enough free disk, a repair issue ("Not enough disk space for timetable") appears and clears after the next successful refresh. The outlines already stored are kept.
-- **On demand:** call `transit_commute.refresh_timetables` (no fields) to download the bundles again now. It returns at once and runs in the background.
+- **On demand:** call `transit_commute.refresh_timetables` (no fields) to download the bundles again now. It returns at once and runs in the background. Calling it again while that download is running does nothing.
+- **Temporary files:** a bundle is downloaded to `.transit_commute_tmp` in your configuration folder and deleted once its outlines are read. Anything left there after a crash is removed at the next start.
 
 ```yaml
 action: transit_commute.refresh_timetables
