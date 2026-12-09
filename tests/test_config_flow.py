@@ -1,5 +1,7 @@
 """Config flow tests."""
 
+from hashlib import sha256
+
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_API_KEY
@@ -11,6 +13,7 @@ from custom_components.transit_commute.models import Capability
 from custom_components.transit_commute.providers import (
     ProviderAuthError,
     ProviderConnectionError,
+    ProviderError,
 )
 
 
@@ -44,6 +47,7 @@ async def test_products_enabled_when_present(hass, fake_provider):
     [
         (ProviderAuthError("x"), "invalid_auth"),
         (ProviderConnectionError("x"), "cannot_connect"),
+        (ProviderError("x"), "unknown"),
     ],
 )
 async def test_user_flow_errors(hass, fake_provider, exc, error):
@@ -73,6 +77,7 @@ async def test_reauth_updates_key(hass, fake_provider):
     assert r["type"] is FlowResultType.ABORT
     assert r["reason"] == "reauth_successful"
     assert entry.data[CONF_API_KEY] == "new"
+    assert entry.unique_id == sha256(b"new").hexdigest()[:16]
 
 
 async def test_reauth_error_shows_form(hass, fake_provider):
@@ -82,3 +87,21 @@ async def test_reauth_error_shows_form(hass, fake_provider):
     r = await entry.start_reauth_flow(hass)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_API_KEY: "new"})
     assert r["errors"] == {"base": "invalid_auth"}
+
+
+async def test_reauth_to_existing_key_aborts(hass, fake_provider):
+    uid = sha256(b"old").hexdigest()[:16]
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_API_KEY: "old"}, title="TfNSW", unique_id=uid)
+    entry.add_to_hass(hass)
+    MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "other"},
+        title="TfNSW",
+        unique_id=sha256(b"other").hexdigest()[:16],
+    ).add_to_hass(hass)
+    r = await entry.start_reauth_flow(hass)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_API_KEY: "other"})
+    assert r["type"] is FlowResultType.ABORT
+    assert r["reason"] == "already_configured"
+    assert entry.data[CONF_API_KEY] == "old"
+    assert entry.unique_id == uid

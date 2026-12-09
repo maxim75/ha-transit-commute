@@ -107,9 +107,16 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             error, _ = await self._validate(user_input[CONF_API_KEY])
             if error is None:
+                unique_id = sha256(user_input[CONF_API_KEY].encode()).hexdigest()[:16]
+                reauth_entry = self._get_reauth_entry()
+                if any(
+                    other.unique_id == unique_id and other.entry_id != reauth_entry.entry_id
+                    for other in self._async_current_entries(include_ignore=False)
+                ):
+                    return self.async_abort(reason="already_configured")
                 return self.async_update_reload_and_abort(
-                    self._get_reauth_entry(),
-                    unique_id=sha256(user_input[CONF_API_KEY].encode()).hexdigest()[:16],
+                    reauth_entry,
+                    unique_id=unique_id,
                     data={CONF_API_KEY: user_input[CONF_API_KEY]},
                 )
             errors["base"] = error
