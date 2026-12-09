@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 DOMAIN = "transit_commute"
+PORTAL_URL = "https://opendata.transport.nsw.gov.au/"
 
 SUBENTRY_JOURNEY = "journey"
 SUBENTRY_STOP_BOARD = "stop_board"

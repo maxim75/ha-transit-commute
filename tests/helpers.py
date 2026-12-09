@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentryData
+from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.transit_commute.const import DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from custom_components.transit_commute.models import (
     Alert,
     Capability,
@@ -18,6 +21,9 @@ from custom_components.transit_commute.models import (
     Place,
     TripOption,
 )
+
+if TYPE_CHECKING:
+    from custom_components.transit_commute.coordinator import JourneyCoordinator
 
 SYDNEY = ZoneInfo("Australia/Sydney")
 
@@ -226,6 +232,52 @@ JOURNEY_DATA: dict[str, Any] = {
     "direction": "outbound",
     "pair_id": None,
 }
+
+
+BOARD_DATA: dict[str, Any] = {
+    "name": "Railway Square",
+    "stop": Place("200812", "Railway Square", -33.8840, 151.2010).to_dict(),
+    "lines": [],
+}
+
+
+def journey_subentry(data: dict[str, Any] | None = None) -> ConfigSubentryData:
+    """Sub-entry data for a journey (JOURNEY_DATA by default)."""
+    data = JOURNEY_DATA if data is None else data
+    return ConfigSubentryData(
+        data=data, subentry_type=SUBENTRY_JOURNEY, title=data["name"], unique_id=None
+    )
+
+
+def board_subentry(data: dict[str, Any] | None = None) -> ConfigSubentryData:
+    """Sub-entry data for a stop board (BOARD_DATA by default)."""
+    data = BOARD_DATA if data is None else data
+    return ConfigSubentryData(
+        data=data, subentry_type=SUBENTRY_STOP_BOARD, title=data["name"], unique_id=None
+    )
+
+
+async def setup_entry(hass: HomeAssistant, subentries_data: Any = ()) -> MockConfigEntry:
+    """Add and set up an API-key entry with the given sub-entries."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "abc"},
+        subentries_data=subentries_data,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def setup_journey(
+    hass: HomeAssistant, provider: FakeProvider, data: dict[str, Any] | None = None
+) -> JourneyCoordinator:
+    """Set up an entry with one journey and return its coordinator."""
+    entry = await setup_entry(hass, [journey_subentry(data)])
+    assert entry.runtime_data.provider is provider
+    (coordinator,) = entry.runtime_data.journeys.values()
+    return coordinator
 
 
 async def start_flow(hass: HomeAssistant, entry: ConfigEntry, subentry_type: str) -> dict[str, Any]:

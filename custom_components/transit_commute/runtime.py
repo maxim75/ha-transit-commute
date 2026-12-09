@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 
 from .models import Capability
 from .providers import Provider
 
+if TYPE_CHECKING:
+    from .coordinator import AlertsCoordinator, BoardCoordinator, JourneyCoordinator
+
 
 @dataclass
 class TransitCommuteData:
-    """Objects shared by everything set up from one config entry."""
+    """Objects shared by everything set up from one config entry.
+
+    Journeys and boards are keyed by sub-entry id.
+    """
 
     provider: Provider
     capabilities: frozenset[Capability]
+    alerts: AlertsCoordinator
+    journeys: dict[str, JourneyCoordinator]
+    boards: dict[str, BoardCoordinator]
 
 
 type TransitCommuteConfigEntry = ConfigEntry[TransitCommuteData]

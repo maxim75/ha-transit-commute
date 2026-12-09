@@ -2,15 +2,59 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
 from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers.event import async_track_time_interval
 
+from .const import CAPABILITY_INTERVAL, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
+from .coordinator import (
+    AlertsCoordinator,
+    BoardCoordinator,
+    JourneyCoordinator,
+    async_check_capabilities,
+    async_delete_product_issues,
+    async_update_product_issues,
+)
+from .journey_config import JourneyConfig, StopBoardConfig
 from .providers import ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
 
 PLATFORMS: list[Platform] = []
+
+
+def _subentry_state(entry: TransitCommuteConfigEntry) -> dict[str, tuple[str, Mapping[str, Any]]]:
+    """What the coordinators are built from: each sub-entry's title and data."""
+    return {sid: (sub.title, sub.data) for sid, sub in entry.subentries.items()}
+
+
+def _build_journeys(
+    hass: HomeAssistant, entry: TransitCommuteConfigEntry, alerts: AlertsCoordinator
+) -> dict[str, JourneyCoordinator]:
+    """One coordinator per journey; a pair partner's start zone suppresses its twin."""
+    provider = entry.runtime_data.provider
+    configs = {
+        sid: JourneyConfig.from_data(sub.data)
+        for sid, sub in entry.subentries.items()
+        if sub.subentry_type == SUBENTRY_JOURNEY
+    }
+    journeys: dict[str, JourneyCoordinator] = {}
+    for sid, config in configs.items():
+        partner_zone = next(
+            (
+                other.start_zone
+                for other_sid, other in configs.items()
+                if config.pair_id and other_sid != sid and other.pair_id == config.pair_id
+            ),
+            None,
+        )
+        journeys[sid] = JourneyCoordinator(hass, entry, sid, config, provider, alerts, partner_zone)
+    return journeys
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> bool:
@@ -23,7 +67,60 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         raise ConfigEntryAuthFailed(str(err)) from err
     except ProviderError as err:
         raise ConfigEntryNotReady(str(err)) from err
-    entry.runtime_data = TransitCommuteData(provider, capabilities)
+
+    data = TransitCommuteData(
+        provider,
+        capabilities,
+        AlertsCoordinator(
+            hass,
+            entry,
+            provider,
+            lambda: any(journey.is_active_now() for journey in data.journeys.values()),
+        ),
+        {},
+        {},
+    )
+    entry.runtime_data = data
+    data.journeys = _build_journeys(hass, entry, data.alerts)
+    data.boards = {
+        sid: BoardCoordinator(
+            hass, entry, sid, StopBoardConfig.from_data(sub.data), provider, data.journeys.values
+        )
+        for sid, sub in entry.subentries.items()
+        if sub.subentry_type == SUBENTRY_STOP_BOARD
+    }
+
+    # Alerts first, so the journeys' first snapshots see them.
+    for coordinator in (data.alerts, *data.journeys.values(), *data.boards.values()):
+        await coordinator.async_config_entry_first_refresh()
+    # No entity listens to the alerts; keep them polling for the journeys.
+    entry.async_on_unload(data.alerts.async_add_listener(lambda: None))
+
+    # Setup has just fetched the products, so raise issues from those; the
+    # daily re-check fetches them again.
+    async_update_product_issues(hass, entry)
+
+    async def _async_recheck(_now: datetime) -> None:
+        await async_check_capabilities(hass, entry)
+
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass,
+            _async_recheck,
+            CAPABILITY_INTERVAL,
+            name="transit_commute product re-check",
+            cancel_on_shutdown=True,
+        )
+    )
+
+    subentries = _subentry_state(entry)
+
+    async def _async_entry_updated(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
+        if _subentry_state(entry) != subentries:
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -31,3 +128,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
 async def async_unload_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
+    """Remove the entry's repair issues."""
+    async_delete_product_issues(hass, entry.entry_id)

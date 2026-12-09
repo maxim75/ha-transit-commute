@@ -170,5 +170,15 @@
         "reconfigure_successful": "Settings updated."
       }
     }
+  },
+  "issues": {
+    "missing_vehicle_positions": {
+      "title": "Live map unavailable",
+      "description": "Your Transport for NSW API key does not include the realtime vehicle positions product, so the live map is unavailable. Add the product to your application on the Open Data Hub; this notice clears within a day of the key gaining access."
+    },
+    "missing_route_shapes": {
+      "title": "Route outlines unavailable",
+      "description": "Your Transport for NSW API key does not include the timetables product, so route outlines are not drawn on the map. Add the product to your application on the Open Data Hub; this notice clears within a day of the key gaining access."
+    }
   }
 }

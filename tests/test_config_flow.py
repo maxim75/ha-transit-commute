@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 import pytest
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.const import CONF_API_KEY
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -105,3 +105,15 @@ async def test_reauth_to_existing_key_aborts(hass, fake_provider):
     assert r["reason"] == "already_configured"
     assert entry.data[CONF_API_KEY] == "old"
     assert entry.unique_id == uid
+
+
+async def test_reauth_of_loaded_entry_reloads_it(hass, loaded_entry, fake_provider, caplog):
+    validations = len([c for c in fake_provider.calls if c[0] == "async_validate"])
+    r = await loaded_entry.start_reauth_flow(hass)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_API_KEY: "new"})
+    await hass.async_block_till_done()
+    assert r["reason"] == "reauth_successful"
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    # One validation in the flow, one in the reloaded setup.
+    assert len([c for c in fake_provider.calls if c[0] == "async_validate"]) == validations + 2
+    assert "update listener" not in caplog.text

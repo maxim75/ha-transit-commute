@@ -21,13 +21,12 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
+from .const import DOMAIN, PORTAL_URL, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from .models import Capability
 from .providers import ProviderAuthError, ProviderConnectionError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .subentry_flows import JourneySubentryFlow, StopBoardSubentryFlow
 
-PORTAL_URL = "https://opendata.transport.nsw.gov.au/"
 KEY_SCHEMA = vol.Schema(
     {vol.Required(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}
 )
@@ -132,11 +131,15 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
                     for other in self._async_current_entries(include_ignore=False)
                 ):
                     return self.async_abort(reason="already_configured")
-                return self.async_update_reload_and_abort(
+                # The entry's update listener reloads only on sub-entry
+                # changes, so schedule the reload here.
+                self.hass.config_entries.async_update_entry(
                     reauth_entry,
                     unique_id=unique_id,
                     data={CONF_API_KEY: user_input[CONF_API_KEY]},
                 )
+                self.hass.config_entries.async_schedule_reload(reauth_entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
             errors["base"] = error
         return self.async_show_form(
             step_id="reauth_confirm",
