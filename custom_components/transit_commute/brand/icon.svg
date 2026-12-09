@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1b2a4a"/>
+  <!-- route: start bottom-left, curve up to top-right -->
+  <path d="M64 196 C 64 150, 112 150, 128 128"
+        fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" opacity="0.35"/>
+  <path d="M128 128 C 144 106, 150 70, 192 64"
+        fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round"/>
+  <!-- origin stop: orange square -->
+  <rect x="48" y="180" width="32" height="32" rx="6" fill="#e8731b"/>
+  <!-- destination stop: white ring -->
+  <circle cx="192" cy="64" r="16" fill="#1b2a4a" stroke="#ffffff" stroke-width="10"/>
+  <!-- live bus -->
+  <circle cx="128" cy="128" r="22" fill="#d7263d" stroke="#1b2a4a" stroke-width="6"/>
+</svg>

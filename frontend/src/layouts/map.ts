@@ -161,12 +161,14 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
   const split = splitRoute(points, vehicleIdx, originPt);
   const dashed = !!g.approximate;
 
+  // Mark only the trip's ends and the rider's origin; intermediate stops stay unmarked.
   const stopMarks = stops.map((s, i) => {
     if (!isNum(s.latitude) || !isNum(s.longitude)) return nothing;
     const [x, y] = project(s.latitude, s.longitude);
-    return i === originIdx
-      ? svg`<rect class="origin-stop" x=${x - 3.5} y=${y - 3.5} width="7" height="7" fill=${COLORS.orange}></rect>`
-      : svg`<circle class="stop" cx=${x} cy=${y} r="2.5" fill="var(--card-background-color, #fff)" stroke=${COLORS.navy} stroke-width="1.2"></circle>`;
+    if (i === originIdx)
+      return svg`<rect class="origin-stop" x=${x - 3.5} y=${y - 3.5} width="7" height="7" fill=${COLORS.orange}></rect>`;
+    if (i !== 0 && i !== stops.length - 1) return nothing;
+    return svg`<circle class="stop" cx=${x} cy=${y} r="2.5" fill="var(--card-background-color, #fff)" stroke=${COLORS.navy} stroke-width="1.2"></circle>`;
   });
   const labelIdx = [...new Set([0, originIdx, stops.length - 1])].filter(
     (i) => i >= 0 && i < stops.length,
