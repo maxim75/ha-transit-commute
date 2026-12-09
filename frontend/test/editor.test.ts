@@ -111,13 +111,61 @@ describe("editor", () => {
   });
 });
 
+describe("editor states", () => {
+  const selected = (el: any, n: string) => {
+    const s = sel(el, n) as HTMLSelectElement;
+    return s.selectedOptions[0]?.textContent?.trim();
+  };
+
+  it("does not flash the empty message while loading", async () => {
+    const el = document.createElement("transit-commute-card-editor") as any;
+    el.setConfig({ layout: "leave_by", journeys: [] });
+    el.hass = hassWith(vi.fn().mockReturnValue(new Promise(() => {})));
+    document.body.appendChild(el);
+    await el.updateComplete;
+    expect(el.shadowRoot.textContent).not.toContain("Add a journey");
+    expect(el.shadowRoot.textContent).toContain("Loading…");
+  });
+
+  it("shows placeholder for a stale journey and then emits a real choice", async () => {
+    const { el, events } = await mk({ layout: "leave_by", journeys: ["gone"] });
+    expect(selected(el, "journey")).toBe("Select…");
+    expect(events).toHaveLength(0);
+    await change(el, "journey", "j3");
+    expect(last(events).detail.config.journeys).toEqual(["j3"]);
+  });
+
+  it("shows stale board placeholder", async () => {
+    const { el } = await mk({ layout: "board", board: "gone" });
+    expect(selected(el, "board")).toBe("Select…");
+  });
+
+  it("shows existing pair selected and emits nothing on open", async () => {
+    const { el, events } = await mk({ layout: "leave_by", journeys: ["j1", "j2"] });
+    expect(selected(el, "journey")).toBe("Home to Work");
+    expect(selected(el, "return")).toBe("Work to Home");
+    expect(events).toHaveLength(0);
+    await change(el, "journey", "j3");
+    expect(last(events).detail.config.journeys).toEqual(["j3"]);
+    await change(el, "journey", "j1");
+    expect(last(events).detail.config.journeys).toEqual(["j1", "j2"]);
+  });
+
+  it("stale return shows placeholder, none shows None", async () => {
+    const a = await mk({ layout: "leave_by", journeys: ["j1", "gone"] });
+    expect(selected(a.el, "return")).toBe("Select…");
+    const b = await mk({ layout: "leave_by", journeys: ["j1"] });
+    expect(selected(b.el, "return")).toBe("None");
+  });
+});
+
 describe("stub config", () => {
   const stub = (items: any[]) =>
     TransitCommuteCard.getStubConfig(hassWith(vi.fn().mockResolvedValue({ items })) as any);
 
   it("stub config uses first journey and its pair", async () => {
-    expect(await stub(ITEMS)).toMatchObject({ layout: "leave_by", journeys: ["j1", "j2"] });
-    expect(await stub([ITEMS[2], ITEMS[3]])).toMatchObject({ journeys: ["j3"] });
+    expect(await stub(ITEMS)).toEqual({ layout: "leave_by", journeys: ["j1", "j2"] });
+    expect(await stub([ITEMS[2], ITEMS[3]])).toEqual({ layout: "leave_by", journeys: ["j3"] });
     expect(await stub([ITEMS[3]])).toEqual({ layout: "board", board: "b1" });
   });
 });

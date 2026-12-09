@@ -127,7 +127,7 @@ max_departures: 8       # board only, default 8
 
 The card reads the integration through Home Assistant's websocket and never calls Transport for NSW itself. It refreshes every 20 seconds for a journey and every 30 seconds for a board, and only while the card is on screen and the page is visible. A board is therefore polled only while a card shows it.
 
-The card is never blank. While loading it shows its title and "Loading...". If the journey or stop board was deleted, it asks you to edit the card. If Home Assistant cannot be reached, it keeps the last data with a "Connection lost" chip. Missing live data or route outlines reduce what is shown instead of causing an error.
+The card is never blank. While loading it shows its title and "Loading…". If the journey or stop board was deleted, it asks you to edit the card. If Home Assistant cannot be reached, it keeps the last data with a "Connection lost" chip. Missing live data or route outlines reduce what is shown instead of causing an error.
 
 ## Privacy
 

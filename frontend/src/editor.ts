@@ -16,6 +16,7 @@ export class TransitCommuteCardEditor extends LitElement {
   @state() private _items: ListItem[] = [];
   @state() private _error?: string;
   private _hass?: HomeAssistant;
+  @state() private _loaded = false;
   private _fetched = false;
 
   set hass(hass: HomeAssistant) {
@@ -26,9 +27,11 @@ export class TransitCommuteCardEditor extends LitElement {
       .callWS<{ items: ListItem[] }>({ type: "transit_commute/list" })
       .then((res) => {
         this._items = res?.items ?? [];
+        this._loaded = true;
       })
       .catch((err) => {
         this._error = String((err as { message?: string } | null)?.message ?? err ?? "");
+        this._loaded = true;
       });
   }
 
@@ -94,23 +97,34 @@ export class TransitCommuteCardEditor extends LitElement {
     this._emit({ ...this._config, max_departures: Math.min(20, Math.max(1, n)) });
   }
 
-  private _options(items: ListItem[], selected: string | undefined): TemplateResult[] {
-    return items.map(
+  private _options(
+    items: ListItem[],
+    selected: string | undefined,
+    placeholder = true,
+  ): TemplateResult[] {
+    const known = items.some((i) => i.subentry_id === selected);
+    const ph =
+      placeholder && !known
+        ? [html`<option value="" disabled selected>${STRINGS.editorSelect}</option>`]
+        : [];
+    return [...ph, ...items.map(
       (i) => html`<option value=${i.subentry_id} ?selected=${i.subentry_id === selected}>
         ${i.title}
       </option>`,
-    );
+    )];
   }
 
   protected render(): TemplateResult {
     const c = this._config;
-    if (this._error !== undefined || (this._fetched && this._items.length === 0)) {
+    if (!this._loaded) return html`<div class="empty">${STRINGS.loading}</div>`;
+    if (this._error !== undefined || this._items.length === 0) {
       return html`<div class="empty">${STRINGS.editorEmpty}</div>
         ${this._error ? html`<div class="err">${this._error}</div>` : nothing}${this._style()}`;
     }
     const journeys = this._journeys();
     const first = c.journeys?.[0] ?? journeys[0]?.subentry_id;
-    const ret = c.journeys?.[1] ?? "";
+    const ret = c.journeys?.[1];
+    const retItems = journeys.filter((i) => i.subentry_id !== first);
     const isBoard = c.layout === "board";
     return html`${this._style()}
       <label>${STRINGS.editorLayout}
@@ -146,11 +160,8 @@ export class TransitCommuteCardEditor extends LitElement {
             </label>
             <label>${STRINGS.editorReturn}
               <select data-field="return" @change=${this._onReturn}>
-                <option value="" ?selected=${ret === ""}>${STRINGS.editorNone}</option>
-                ${this._options(
-                  journeys.filter((i) => i.subentry_id !== first),
-                  ret,
-                )}
+                <option value="" ?selected=${!ret}>${STRINGS.editorNone}</option>
+                ${ret ? this._options(retItems, ret) : this._options(retItems, undefined, false)}
               </select>
             </label>`}`;
   }

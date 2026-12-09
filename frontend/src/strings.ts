@@ -34,6 +34,7 @@ export const STRINGS = {
   editorLayout: "Layout",
   editorJourney: "Journey",
   editorReturn: "Return trip",
+  editorSelect: "Select…",
   editorNone: "None",
   editorBoard: "Stop board",
   editorMax: "Max departures",
