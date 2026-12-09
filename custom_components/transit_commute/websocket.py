@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .const import BOARD_INTERVAL, DOMAIN
+from .const import BOARD_INTERVAL, DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from .coordinator import leg_outline
+from .journey_config import JourneyConfig
 from .serialize import board_details, journey_details
 
 
 def async_register_websocket(hass: HomeAssistant) -> None:
     """Register the command."""
     websocket_api.async_register_command(hass, websocket_details)
+    websocket_api.async_register_command(hass, websocket_list)
 
 
 @websocket_api.websocket_command(
@@ -55,3 +59,43 @@ async def websocket_details(
             connection.send_result(msg["id"], board_details(board, data.capabilities))
             return
     connection.send_error(msg["id"], "not_found", f"No journey or stop board {subentry_id}")
+
+
+@websocket_api.websocket_command({vol.Required("type"): "transit_commute/list"})
+@callback
+def websocket_list(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """List the journeys and stop boards of loaded entries, for the card editor."""
+    items: list[dict[str, Any]] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        data = entry.runtime_data
+        for sid, sub in entry.subentries.items():
+            if sub.subentry_type == SUBENTRY_JOURNEY:
+                if (journey := data.journeys.get(sid)) is not None:
+                    config = journey.config
+                else:
+                    config = JourneyConfig.from_data(sub.data)
+                items.append(
+                    {
+                        "subentry_id": sid,
+                        "type": "journey",
+                        "name": sub.title,
+                        "direction": config.direction,
+                        "pair_id": config.pair_id,
+                    }
+                )
+            elif sub.subentry_type == SUBENTRY_STOP_BOARD:
+                items.append(
+                    {
+                        "subentry_id": sid,
+                        "type": "stop_board",
+                        "name": sub.title,
+                        "direction": None,
+                        "pair_id": None,
+                    }
+                )
+    items.sort(key=lambda item: item["name"].casefold())
+    connection.send_result(msg["id"], {"items": items})

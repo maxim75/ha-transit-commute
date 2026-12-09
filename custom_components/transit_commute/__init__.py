@@ -14,6 +14,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
+from .card import async_register_card
 from .const import (
     CAPABILITY_INTERVAL,
     DOMAIN,
@@ -80,9 +81,10 @@ def _build_journeys(
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the details websocket command and the plan_trip service."""
+    """Register the websocket commands, the plan_trip service and the card."""
     async_register_websocket(hass)
     async_register_services(hass)
+    await async_register_card(hass)
     return True
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -10,9 +11,11 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from custom_components.transit_commute.models import Capability
 from custom_components.transit_commute.providers import ProviderConnectionError
 from tests.helpers import (
+    JOURNEY_DATA,
     T,
     board_subentry,
     bus,
+    journey_subentry,
     make_alert,
     make_departure,
     setup_entry,
@@ -21,6 +24,16 @@ from tests.helpers import (
     start,
     store_outline,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_card():
+    """The test client starts HTTP (and freezes its router) before the entry sets up.
+
+    Real Home Assistant never freezes the router; tests/test_card.py covers the card.
+    """
+    with patch("custom_components.transit_commute.async_register_card"):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -187,3 +200,43 @@ async def test_details_inactive_has_no_tracking(hass, hass_ws_client, fake_provi
     (sid,) = entry.runtime_data.journeys
     res = await _details(hass, client, sid)
     assert res["tracking"] is None and res["geometry"] is None
+
+
+async def test_details_min_transfer(hass, hass_ws_client, fake_provider):
+    coord = await setup_journey(hass, fake_provider)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "transit_commute/details", "subentry_id": coord.subentry_id}
+    )
+    assert (await client.receive_json())["result"]["min_transfer_minutes"] == 3
+
+
+async def test_list_items(hass, hass_ws_client, fake_provider):
+    outbound = JOURNEY_DATA | {"name": "Home to work", "pair_id": "p1"}
+    back = JOURNEY_DATA | {"name": "work to home", "direction": "return", "pair_id": "p1"}
+    entry = await setup_entry(
+        hass, [journey_subentry(outbound), board_subentry(), journey_subentry(back)]
+    )
+    ids = {sub.title: sid for sid, sub in entry.subentries.items()}
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "transit_commute/list"})
+    items = (await client.receive_json())["result"]["items"]
+    assert [i["name"] for i in items] == ["Home to work", "Railway Square", "work to home"]
+    assert items[0] == {
+        "subentry_id": ids["Home to work"],
+        "type": "journey",
+        "name": "Home to work",
+        "direction": "outbound",
+        "pair_id": "p1",
+    }
+    assert items[1]["type"] == "stop_board"
+    assert items[1]["direction"] is None and items[1]["pair_id"] is None
+    assert items[2]["direction"] == "return" and items[2]["pair_id"] == "p1"
+
+
+async def test_list_skips_unloaded(hass, hass_ws_client, fake_provider):
+    entry = await setup_entry(hass, [journey_subentry()])
+    await hass.config_entries.async_unload(entry.entry_id)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "transit_commute/list"})
+    assert (await client.receive_json())["result"] == {"items": []}

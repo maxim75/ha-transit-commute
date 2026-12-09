@@ -1,7 +1,7 @@
 {
   "domain": "transit_commute",
   "name": "Transit Commute",
-  "after_dependencies": ["person", "zone"],
+  "after_dependencies": ["frontend", "person", "zone"],
   "codeowners": ["@maxim75"],
   "config_flow": true,
   "dependencies": ["websocket_api"],
@@ -10,5 +10,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/maxim75/ha-transit-commute/issues",
   "requirements": ["tfnsw-trip-planner[realtime]==1.6.0"],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

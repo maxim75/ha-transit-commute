@@ -152,6 +152,7 @@ def journey_details(
         "status": snap.status.value,
         "leave_by": _iso(snap.leave_by),
         "walk_minutes": snap.walk_minutes,
+        "min_transfer_minutes": config.min_transfer_minutes,
         "walk_source": snap.walk_source,
         "delay_minutes": snap.delay_minutes,
         "connection_risk": snap.connection_risk,
