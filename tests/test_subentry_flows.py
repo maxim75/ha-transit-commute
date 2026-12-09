@@ -471,3 +471,71 @@ async def test_default_walk_tolerates_bad_home_and_caps(hass, loaded_entry, fake
     r = await _to_destination_pick(hass, loaded_entry)
     key = next(k for k in r["data_schema"].schema if k == "walk_minutes")
     assert key.default() == 5
+
+
+async def test_setup_stores_line_refs(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY, TOWN_HALL]
+    fake_provider.options = [
+        make_option(
+            make_leg(line="422", line_id="nsw:74440"),
+            make_leg(mode=Mode.TRAIN, line="T1", line_id="nsw:020T1"),
+            make_leg(mode=Mode.WALK, line=None, line_id=None),
+        ),
+        bus(T(8, 16), T(8, 40)),  # duplicate line_id
+    ]
+    r = await _to_destination_pick(hass, loaded_entry)
+    r = await configure(hass, r, {"lines": ["nsw:74440", "nsw:020T1"]})
+    await configure(hass, r, details())
+    (sub,) = _journeys(loaded_entry)
+    assert sub.data["line_refs"] == [
+        {"mode": "train", "line": "T1", "line_id": "nsw:020T1"},
+        {"mode": "bus", "line": "422", "line_id": "nsw:74440"},
+    ]
+
+
+async def test_return_copies_line_refs(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY, TOWN_HALL]
+    fake_provider.options = [make_option(make_leg(line="422", line_id="nsw:74440"))]
+    r = await _to_destination_pick(hass, loaded_entry)
+    r = await configure(hass, r, {"lines": ["nsw:74440"]})
+    r = await configure(hass, r, details(add_return=True))
+    await configure(hass, r, return_details())
+    out, back = sorted(_journeys(loaded_entry), key=lambda s: s.data["direction"])
+    expected = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
+    assert out.data["line_refs"] == back.data["line_refs"] == expected
+
+
+async def test_reconfigure_keeps_refs_when_no_lines_found(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    stored = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"line_refs": stored}
+    )
+    fake_provider.options = []
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    payload = {k: v for k, v in details(walk_minutes=8).items() if k != "add_return"}
+    await configure(hass, r, payload)
+    assert entry.subentries[sub.subentry_id].data["line_refs"] == stored
+
+
+async def test_reconfigure_merges_refs_new_wins(hass, loaded_entry_with_journey, fake_provider):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    stored = [
+        {"mode": "bus", "line": "old", "line_id": "nsw:74440"},
+        {"mode": "bus", "line": "X", "line_id": "nsw:11"},
+    ]
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"line_refs": stored}
+    )
+    fake_provider.options = [make_option(make_leg(line="440", line_id="nsw:74440"))]
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    payload = {k: v for k, v in details().items() if k != "add_return"}
+    await configure(hass, r, payload | {"lines": ["nsw:74440"]})
+    assert entry.subentries[sub.subentry_id].data["line_refs"] == [
+        {"mode": "bus", "line": "X", "line_id": "nsw:11"},
+        {"mode": "bus", "line": "440", "line_id": "nsw:74440"},
+    ]

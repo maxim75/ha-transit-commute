@@ -8,7 +8,7 @@ from datetime import time
 from typing import Any, Literal, cast
 
 from .const import DEFAULT_MIN_TRANSFER_MIN
-from .models import Place
+from .models import LineRef, Place
 from .schedule import WEEKDAYS, Window
 
 
@@ -33,6 +33,14 @@ class JourneyConfig:
     start_zone: str | None
     direction: Literal["outbound", "return"]
     pair_id: str | None
+    line_refs: tuple[LineRef, ...] = ()
+
+    def wanted_refs(self) -> tuple[LineRef, ...]:
+        """Refs of the lines this journey wants: allowed, else journey, else all."""
+        wanted = self.allowed_lines or self.journey_lines
+        if not wanted:
+            return self.line_refs
+        return tuple(ref for ref in self.line_refs if ref.line_id in wanted)
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> JourneyConfig:
@@ -56,6 +64,12 @@ class JourneyConfig:
             start_zone=data.get("start_zone"),
             direction=cast(Literal["outbound", "return"], data.get("direction", "outbound")),
             pair_id=data.get("pair_id"),
+            line_refs=tuple(
+                sorted(
+                    (LineRef.from_dict(d) for d in data.get("line_refs") or ()),
+                    key=lambda ref: ref.line_id,
+                )
+            ),
         )
 
     def to_data(self) -> dict[str, Any]:
@@ -66,6 +80,7 @@ class JourneyConfig:
             "destination": self.destination.to_dict(),
             "allowed_lines": sorted(self.allowed_lines),
             "journey_lines": sorted(self.journey_lines),
+            "line_refs": [ref.to_dict() for ref in self.line_refs],
             "walk_minutes": self.walk_minutes,
             "min_transfer_minutes": self.min_transfer_minutes,
             "days": [day for day in WEEKDAYS if day in self.window.days],

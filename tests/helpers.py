@@ -276,6 +276,7 @@ JOURNEY_DATA: dict[str, Any] = {
     "destination": Place("202210", "Town Hall", -33.8732, 151.2061).to_dict(),
     "allowed_lines": ["nsw:74440"],
     "journey_lines": ["nsw:74440"],
+    "line_refs": [],
     "walk_minutes": 5,
     "min_transfer_minutes": 3,
     "days": ["mon", "tue", "wed", "thu", "fri"],

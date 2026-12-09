@@ -38,7 +38,7 @@ from .const import (
     SUBENTRY_JOURNEY,
 )
 from .journey_config import JourneyConfig, StopBoardConfig
-from .models import Place
+from .models import LineRef, Place
 from .position import distance_m, walk_minutes_from_distance
 from .providers import Provider, ProviderError
 from .runtime import TransitCommuteConfigEntry
@@ -78,6 +78,17 @@ def _lines_from_options(options: list) -> dict[str, str]:
             name = leg.line or leg.line_id
             lines[leg.line_id] = f"{name} to {leg.headsign}" if leg.headsign else name
     return lines
+
+
+def _line_refs_from_options(options: list) -> list[dict]:
+    """One line ref per distinct transit line of trip options, sorted by line id."""
+    refs: dict[str, LineRef] = {}
+    for option in options:
+        for leg in option.transit_legs:
+            ref = LineRef.of_leg(leg)
+            if ref is not None and ref.line_id not in refs:
+                refs[ref.line_id] = ref
+    return [refs[line_id].to_dict() for line_id in sorted(refs)]
 
 
 def _lines_from_departures(departures: list) -> dict[str, str]:
@@ -183,6 +194,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
         self._origin: Place | None = None
         self._destination: Place | None = None
         self._line_labels: dict[str, str] = {}
+        self._line_refs: list[dict] = []
         self._allowed_lines: list[str] = []
         self._outbound: dict[str, Any] = {}
         self._lines_offered = False
@@ -251,6 +263,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
             else:
                 self._destination = destination
                 self._line_labels = _lines_from_options(options)
+                self._line_refs = _line_refs_from_options(options)
                 if self._line_labels:
                     return await self.async_step_lines()
                 self._allowed_lines = []
@@ -349,6 +362,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "allowed_lines": sorted(self._allowed_lines),
                     # Every line found, ticked or not: alerts on them count.
                     "journey_lines": sorted(self._line_labels),
+                    "line_refs": self._line_refs,
                     "walk_minutes": int(user_input["walk_minutes"]),
                     "min_transfer_minutes": int(user_input["min_transfer_minutes"]),
                     "days": [d for d in WEEKDAYS if d in user_input["days"]],
@@ -455,12 +469,14 @@ class JourneySubentryFlow(_StopSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is None:
             self._line_labels = {}
+            self._line_refs = []
             try:
                 options = await self._provider.async_plan(stored.origin.id, stored.destination.id)
             except ProviderError:
                 errors["base"] = "cannot_connect"
             else:
                 self._line_labels = _lines_from_options(options)
+                self._line_refs = _line_refs_from_options(options)
                 if self._line_labels:
                     # Stored lines stay on offer, a suspended usual line included.
                     self._line_labels |= {
@@ -484,6 +500,10 @@ class JourneySubentryFlow(_StopSubentryFlow):
             if "lines" in user_input:
                 data["allowed_lines"] = _allowed_lines(user_input["lines"], self._line_labels)
                 data["journey_lines"] = sorted(self._line_labels)
+                # New refs win over stored ones with the same line id.
+                merged = {r["line_id"]: r for r in (d.to_dict() for d in stored.line_refs)}
+                merged |= {r["line_id"]: r for r in self._line_refs}
+                data["line_refs"] = [merged[line_id] for line_id in sorted(merged)]
             else:  # the planner found no lines: keep the stored ones
                 data["journey_lines"] = sorted(stored.journey_lines)
             return self.async_update_and_abort(entry, subentry, title=user_input["name"], data=data)
