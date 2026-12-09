@@ -2,6 +2,7 @@ import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import { renderBoard } from "./layouts/board";
+import { renderJourney } from "./layouts/journey";
 import { renderLeaveBy } from "./layouts/leave-by";
 import { pickJourney } from "./pick";
 import { DetailsPoller } from "./poller";
@@ -165,7 +166,9 @@ export class TransitCommuteCard extends LitElement {
   }
 
   private _renderJourney(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {
-    return renderLeaveBy(d, now, hass);
+    return this._config?.layout === "journey"
+      ? renderJourney(d, now, hass)
+      : renderLeaveBy(d, now, hass);
   }
 
   private _renderBoard(d: BoardDetails, now: Date, hass: HomeAssistant): TemplateResult {

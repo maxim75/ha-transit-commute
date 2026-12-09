@@ -105,6 +105,15 @@ function renderDisruption(d: JourneyDetails): TemplateResult | typeof nothing {
   return html`<div class="disruption">${a.title}${impact}</div>`;
 }
 
+export function renderNoOptions(
+  d: JourneyDetails,
+  now: Date,
+  hass: HomeAssistant,
+): TemplateResult {
+  if (d.active === false) return renderInactive(d, now, hass);
+  return html`<div class="message">${STRINGS.noServices}</div>`;
+}
+
 export function renderLeaveBy(
   d: JourneyDetails,
   now: Date,
@@ -115,12 +124,9 @@ export function renderLeaveBy(
     <span class="title">${d.name}</span>
     <span class="chip" style="background:${chip.color}">${chip.label}</span>
   </div>`;
-  if (d.active === false) {
-    return html`${header}${renderInactive(d, now, hass)}`;
-  }
   const options = (d.options ?? []).filter(Boolean);
-  if (options.length === 0) {
-    return html`${header}<div class="message">${STRINGS.noServices}</div>`;
+  if (d.active === false || options.length === 0) {
+    return html`${header}${renderNoOptions(d, now, hass)}`;
   }
   return html`${header}${isOptionCancelled(options[0]) ? nothing : renderMain(d, now)}${renderFirst(options[0], hass)}
     ${options.slice(1, 3).map((o) => renderOptionRow(o, now, hass))}

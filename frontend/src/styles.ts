@@ -109,6 +109,25 @@ export const cardStyles = css`
     color: ${unsafeCSS(COLORS.orange)};
     font-size: 13px;
   }
+  .strip {
+    display: flex;
+    height: 14px;
+    margin-top: 10px;
+    border-radius: 4px;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .seg {
+    min-width: 2px;
+    box-sizing: border-box;
+  }
+  .leg-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 6px;
+    font-size: 13px;
+  }
   .struck {
     text-decoration: line-through;
   }
