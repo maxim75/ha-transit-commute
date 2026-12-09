@@ -30,6 +30,17 @@ export const STRINGS = {
   lastSeen: "last seen",
   showJourney: "Show journey details",
   showMap: "Show live map",
+  editorEmpty: "Add a journey or stop board in Settings → Devices & services → Transit Commute first.",
+  editorLayout: "Layout",
+  editorJourney: "Journey",
+  editorReturn: "Return trip",
+  editorNone: "None",
+  editorBoard: "Stop board",
+  editorMax: "Max departures",
+  layoutLeaveBy: "Leave by",
+  layoutJourney: "Journey",
+  layoutBoard: "Departure board",
+  layoutMap: "Live map",
 } as const;
 
 export const OCCUPANCY: Record<string, string> = {

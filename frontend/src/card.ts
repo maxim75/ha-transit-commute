@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
+import "./editor";
 import { renderBoard } from "./layouts/board";
 import { renderJourney } from "./layouts/journey";
 import { renderLeaveBy } from "./layouts/leave-by";
@@ -153,14 +154,15 @@ export class TransitCommuteCard extends LitElement {
       items = [];
     }
     const first = items.find((i) => i.type === "journey");
-    const journeys: string[] = [];
-    if (first) {
-      journeys.push(first.subentry_id);
-      const pair = first.pair_id
-        ? items.find((i) => i.type === "journey" && i.pair_id === first.pair_id && i !== first)
-        : undefined;
-      if (pair) journeys.push(pair.subentry_id);
+    if (!first) {
+      const board = items.find((i) => i.type === "board");
+      return board ? { layout: "board", board: board.subentry_id } : { layout: "leave_by", journeys: [] };
     }
+    const journeys = [first.subentry_id];
+    const pair = first.pair_id
+      ? items.find((i) => i.type === "journey" && i.pair_id === first.pair_id && i !== first)
+      : undefined;
+    if (pair) journeys.push(pair.subentry_id);
     return { layout: "leave_by", journeys };
   }
 
