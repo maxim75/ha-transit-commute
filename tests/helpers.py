@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -15,13 +17,17 @@ from custom_components.transit_commute.const import DOMAIN, SUBENTRY_JOURNEY, SU
 from custom_components.transit_commute.coordinator import JourneySnapshot
 from custom_components.transit_commute.models import (
     Alert,
+    BundleVersion,
     Capability,
     CapabilityCheck,
     Departure,
     Leg,
+    LineRef,
     Mode,
     Place,
+    RouteOutline,
     TripOption,
+    Vehicle,
 )
 from custom_components.transit_commute.planning import Status
 
@@ -151,6 +157,11 @@ class FakeProvider:
         self.usual_options: list[TripOption] = []
         self.departures: list[Departure] = []
         self.alerts: list[Alert] = []
+        self.vehicles: dict[str, list[Vehicle]] = {}
+        self.feeds: dict[str, tuple[str, ...]] = {}
+        self.bundles: dict[str, str] = {}
+        self.outlines: list[RouteOutline] = []
+        self.fetch_result: BundleVersion | None | Exception = BundleVersion("e1", None)
         self.raise_on: dict[str, Exception] = {}
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
@@ -200,6 +211,41 @@ class FakeProvider:
     async def async_alerts(self) -> list[Alert]:
         self._record("async_alerts", (), {})
         return self.alerts
+
+    def vehicle_feeds(self, ref: LineRef) -> tuple[str, ...]:
+        self._record("vehicle_feeds", (ref,), {})
+        return self.feeds.get(ref.line, ())
+
+    def schedule_bundle(self, ref: LineRef) -> str | None:
+        self._record("schedule_bundle", (ref,), {})
+        return self.bundles.get(ref.line)
+
+    async def async_vehicles(self, feed: str) -> list[Vehicle]:
+        self._record("async_vehicles", (feed,), {})
+        return self.vehicles.get(feed, [])
+
+    async def async_fetch_bundle(
+        self,
+        bundle: str,
+        dest: Path,
+        *,
+        version: BundleVersion | None,
+        max_bytes: int,
+    ) -> BundleVersion | None:
+        self._record(
+            "async_fetch_bundle", (bundle, dest), {"version": version, "max_bytes": max_bytes}
+        )
+        if isinstance(self.fetch_result, Exception):
+            raise self.fetch_result
+        if self.fetch_result is not None:
+            dest.write_bytes(b"zip")  # noqa: ASYNC240
+        return self.fetch_result
+
+    async def async_read_outlines(
+        self, zip_path: Path, refs: Collection[LineRef]
+    ) -> list[RouteOutline]:
+        self._record("async_read_outlines", (zip_path, tuple(refs)), {})
+        return self.outlines
 
 
 def bus(

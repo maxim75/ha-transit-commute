@@ -211,3 +211,74 @@ class Alert:
             (p_start is None or p_start <= end) and (p_end is None or p_end >= start)
             for p_start, p_end in self.periods
         )
+
+
+@dataclass(frozen=True, slots=True)
+class LineRef:
+    """A transit line a journey uses: mode, line number and normalised line id."""
+
+    mode: Mode
+    line: str
+    line_id: str
+
+    def to_dict(self) -> dict[str, str]:
+        """Return a JSON-serialisable dict."""
+        return {"mode": self.mode.value, "line": self.line, "line_id": self.line_id}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> LineRef:
+        """Build a ref from `to_dict` output."""
+        return cls(mode=Mode(d["mode"]), line=d["line"], line_id=d["line_id"])
+
+    @classmethod
+    def of_leg(cls, leg: Leg) -> LineRef | None:
+        """Return the leg's line ref, or None for walks and legs without a line."""
+        if not leg.is_transit or not leg.line or not leg.line_id:
+            return None
+        return cls(mode=leg.mode, line=leg.line, line_id=leg.line_id)
+
+
+@dataclass(frozen=True, slots=True)
+class StopPoint:
+    """A stop on a route outline."""
+
+    id: str
+    name: str
+    latitude: float
+    longitude: float
+
+
+@dataclass(frozen=True, slots=True)
+class RouteOutline:
+    """The drawn geometry of one timetable route."""
+
+    route_id: str
+    line_id: str
+    shapes: Mapping[str, tuple[tuple[float, float], ...]]
+    trip_shapes: Mapping[str, str]
+    shape_stops: Mapping[str, tuple[StopPoint, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class Vehicle:
+    """A live vehicle position."""
+
+    trip_id: str | None
+    route_id: str | None
+    latitude: float
+    longitude: float
+    bearing: float | None
+    updated: datetime | None
+
+    @property
+    def has_fix(self) -> bool:
+        """Whether the vehicle has a real position (0, 0 means none)."""
+        return not (self.latitude == 0 and self.longitude == 0)
+
+
+@dataclass(frozen=True, slots=True)
+class BundleVersion:
+    """The HTTP validators of a downloaded timetable bundle."""
+
+    etag: str | None
+    last_modified: str | None

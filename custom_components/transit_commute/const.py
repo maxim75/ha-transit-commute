@@ -18,6 +18,23 @@ BOARD_WATCH = timedelta(minutes=2)
 USUAL_OPTION_TTL = timedelta(minutes=5)
 STALE_AFTER = timedelta(minutes=5)
 
+# Vehicle tracking and route outlines
+VEHICLE_INTERVAL = timedelta(seconds=20)
+TRACKING_HORIZON = timedelta(minutes=30)
+DEPARTED_GRACE = timedelta(minutes=3)
+ARRIVED_GRACE = timedelta(minutes=2)
+BOARDED_RADIUS_M = 150
+BOARDED_UPDATES = 2
+APPROACHING_STOPS = 2
+TIMETABLE_INTERVAL = timedelta(days=7)
+TIMETABLE_CHECK_INTERVAL = timedelta(hours=24)
+DISK_HEADROOM = 2
+SHAPE_MAX_POINTS = 200
+ROUTE_MATCH_RADIUS_M = 300
+ORIGIN_MATCH_M = 150
+MAX_ROUTE_VEHICLES = 20
+TIMETABLE_STORE_VERSION = 1
+
 # Journey options and thresholds
 MAX_OPTIONS = 3
 LATE_MINUTES = 3

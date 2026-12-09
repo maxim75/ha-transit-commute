@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import csv
 import logging
 import os
+import re
 import tempfile
-from collections.abc import Awaitable, Callable
+import zipfile
+from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from tfnsw_trip_planner import TripPlannerClient
+from tfnsw_trip_planner import TripPlannerClient, read_routes
 from tfnsw_trip_planner.exceptions import (
     APIError,
     NetworkError,
@@ -31,22 +34,28 @@ from tfnsw_trip_planner.models import (
     TransportMode,
 )
 
-from ..const import NEARBY_RADIUS_M
+from ..const import NEARBY_RADIUS_M, SHAPE_MAX_POINTS
 from ..models import (
     Alert,
+    BundleVersion,
     Capability,
     CapabilityCheck,
     Departure,
     Leg,
+    LineRef,
     Mode,
     Place,
+    RouteOutline,
+    StopPoint,
     TripOption,
+    Vehicle,
 )
 from . import (
     ProviderAuthError,
     ProviderConnectionError,
     ProviderError,
     ProviderRateLimitError,
+    ProviderTooLargeError,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +75,70 @@ _MODES: dict[TransportMode, Mode] = {
 
 _PROBE_PATH = "lightrail/innerwest"
 _NEARBY_TYPES = frozenset({"stop", "platform"})
+
+
+_INTERCITY: dict[str, str] = {
+    "central coast & newcastle line": "CCN",
+    "blue mountains line": "BMT",
+    "south coast line": "SCO",
+    "southern highlands line": "SHL",
+    "hunter line": "HUN",
+}
+# Lines run by both operators: a trip lives in exactly one of the two feeds.
+_SHARED_FEED_LINES = frozenset({"HUN", "SHL", "SCO"})
+_LIGHT_RAIL_FEEDS: dict[str, str] = {
+    "L1": "lightrail/innerwest",
+    "L2": "lightrail/cbdandsoutheast",
+    "L3": "lightrail/cbdandsoutheast",
+    "LX": "lightrail/cbdandsoutheast",
+    "L4": "lightrail/parramatta",
+    "NLR": "lightrail/newcastle",
+}
+_TRAIN_TOKEN = re.compile(r"T\d+")
+_FERRY_TOKEN = re.compile(r"F\d+")
+
+type _Matcher = Callable[[str], bool]
+
+
+def _never(_short_name: str) -> bool:
+    return False
+
+
+def _always(_short_name: str) -> bool:
+    return True
+
+
+def _resolve_line(ref: LineRef) -> tuple[_Matcher, tuple[str, ...], str | None]:
+    """Map a line ref to (route_short_name matcher, vehicle feeds, schedule bundle).
+
+    Follows the ordered rules in docs/notes/2026-12-timetable-findings.md.
+    Unmapped lines (coaches, other regional trains) get no feed and no bundle.
+    """
+    line = ref.line.strip()
+    token = line.split(None, 1)[0] if line else ""
+
+    def short(name: str) -> _Matcher:
+        folded = name.casefold()
+        return lambda candidate: candidate.casefold() == folded
+
+    if ref.mode in (Mode.BUS, Mode.SCHOOL_BUS):
+        return short(line), ("buses",), "buses"
+    if ref.mode is Mode.METRO:
+        return _always, ("metro",), "metro"
+    if ref.mode is Mode.TRAIN:
+        if (code := _INTERCITY.get(line.casefold())) is not None:
+            feeds = (
+                ("sydneytrains", "nswtrains") if code in _SHARED_FEED_LINES else ("sydneytrains",)
+            )
+            return short(code), feeds, "sydneytrains"
+        if _TRAIN_TOKEN.fullmatch(token):
+            return short(token), ("sydneytrains",), "sydneytrains"
+    elif ref.mode is Mode.FERRY:
+        if _FERRY_TOKEN.fullmatch(token):
+            return short(token), ("ferries/sydneyferries",), "ferries/sydneyferries"
+    elif ref.mode is Mode.LIGHT_RAIL and (path := _LIGHT_RAIL_FEEDS.get(token.upper())):
+        return short(token), (path,), path
+    return _never, (), None
 
 
 def line_id_of(raw: str) -> str | None:
@@ -169,6 +242,43 @@ def _map_error(err: TripPlannerError) -> ProviderError:
     return ProviderError(str(err))
 
 
+def _read_outlines(zip_path: Path, matchers: list[tuple[LineRef, _Matcher]]) -> list[RouteOutline]:
+    """Scan routes.txt for the refs' routes, then read their geometry (blocking)."""
+    owners: dict[str, str] = {}
+    with zipfile.ZipFile(zip_path) as zf, zf.open("routes.txt") as raw:
+        reader = csv.DictReader(line.decode("utf-8-sig") for line in raw)
+        for row in reader:
+            short_name = row.get("route_short_name") or ""
+            route_id = row["route_id"]
+            for ref, matches in matchers:
+                if matches(short_name):
+                    owners.setdefault(route_id, ref.line_id)
+                    break
+    if not owners:
+        return []
+    geometries = read_routes(zip_path, list(owners), max_points=SHAPE_MAX_POINTS)
+    return [
+        RouteOutline(
+            route_id=route_id,
+            line_id=line_id,
+            shapes={
+                sid: tuple((c.latitude, c.longitude) for c in coords)
+                for sid, coords in geo.shapes.items()
+            },
+            trip_shapes=dict(geo.trip_shapes),
+            shape_stops={
+                sid: tuple(
+                    StopPoint(sp.stop_id, sp.name, sp.coord.latitude, sp.coord.longitude)
+                    for sp in stops
+                )
+                for sid, stops in geo.shape_stops.items()
+            },
+        )
+        for route_id, line_id in owners.items()
+        if (geo := geometries.get(route_id)) is not None
+    ]
+
+
 class TfnswProvider:
     """Provider backed by the TfNSW Trip Planner APIs."""
 
@@ -193,6 +303,70 @@ class TfnswProvider:
                 return await self._hass.async_add_executor_job(lambda: func(*args, **kwargs))
             except TripPlannerError as err:
                 raise _map_error(err) from err
+
+    def vehicle_feeds(self, ref: LineRef) -> tuple[str, ...]:
+        """Return the vehicle feeds that may carry the line's trips."""
+        return _resolve_line(ref)[1]
+
+    def schedule_bundle(self, ref: LineRef) -> str | None:
+        """Return the timetable bundle holding the line's routes."""
+        return _resolve_line(ref)[2]
+
+    async def async_vehicles(self, feed: str) -> list[Vehicle]:
+        """Return live vehicle positions from a feed."""
+        positions = await self._call(self._client.vehicle_positions, feed)
+        return [
+            Vehicle(
+                trip_id=p.trip_id,
+                route_id=p.route_id,
+                latitude=p.latitude,
+                longitude=p.longitude,
+                bearing=p.bearing,
+                updated=p.timestamp,
+            )
+            for p in positions
+        ]
+
+    async def async_fetch_bundle(
+        self,
+        bundle: str,
+        dest: Path,
+        *,
+        version: BundleVersion | None,
+        max_bytes: int,
+    ) -> BundleVersion | None:
+        """Download a bundle without the provider lock; None means not modified."""
+
+        def download() -> BundleVersion | None:
+            result = self._client.download_schedule(
+                bundle,
+                dest,
+                etag=version.etag if version else None,
+                last_modified=version.last_modified if version else None,
+                max_bytes=max_bytes,
+            )
+            if result is None:
+                return None
+            return BundleVersion(result.etag, result.last_modified)
+
+        try:
+            return await self._hass.async_add_executor_job(download)
+        except ScheduleTooLargeError as err:
+            raise ProviderTooLargeError(str(err)) from err
+        except TripPlannerError as err:
+            raise _map_error(err) from err
+
+    async def async_read_outlines(
+        self, zip_path: Path, refs: Collection[LineRef]
+    ) -> list[RouteOutline]:
+        """Read the refs' route outlines from a bundle, without the provider lock."""
+        matchers = [(ref, _resolve_line(ref)[0]) for ref in refs]
+        try:
+            return await self._hass.async_add_executor_job(_read_outlines, zip_path, matchers)
+        except TripPlannerError as err:
+            raise _map_error(err) from err
+        except (zipfile.BadZipFile, KeyError, ValueError) as err:
+            raise ProviderError("Unreadable timetable bundle") from err
 
     async def async_validate(self) -> None:
         """Check the key with a minimal search."""

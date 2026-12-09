@@ -1,6 +1,6 @@
 """Tests for the neutral models."""
 
-from custom_components.transit_commute.models import Mode, Place
+from custom_components.transit_commute.models import LineRef, Mode, Place, Vehicle
 
 from .helpers import T, make_alert, make_leg, make_option
 
@@ -45,3 +45,23 @@ def test_alert_active_between_open_end():
 def test_place_round_trip():
     p = Place("200060", "Central", -33.88, 151.2)
     assert Place.from_dict(p.to_dict()) == p
+
+
+def test_line_ref_of_walk_is_none():
+    assert LineRef.of_leg(make_leg(mode=Mode.WALK)) is None
+
+
+def test_line_ref_of_leg_and_round_trip():
+    ref = LineRef.of_leg(make_leg(line="422", line_id="nsw:2459"))
+    assert ref == LineRef(Mode.BUS, "422", "nsw:2459")
+    assert LineRef.from_dict(ref.to_dict()) == ref
+
+
+def test_line_ref_none_without_line_or_id():
+    assert LineRef.of_leg(make_leg(line=None)) is None
+    assert LineRef.of_leg(make_leg(line_id=None)) is None
+
+
+def test_vehicle_without_fix():
+    assert not Vehicle(None, None, 0.0, 0.0, None, None).has_fix
+    assert Vehicle(None, None, -33.9, 151.2, None, None).has_fix

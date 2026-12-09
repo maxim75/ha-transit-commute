@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import threading
 import time
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+from tfnsw_trip_planner import VehiclePosition
 from tfnsw_trip_planner.exceptions import (
     APIError,
     NetworkError,
@@ -19,12 +24,13 @@ from tfnsw_trip_planner.exceptions import (
 )
 from tfnsw_trip_planner.models import Journey, Location, ServiceAlert, StopEvent
 
-from custom_components.transit_commute.models import Capability, Mode
+from custom_components.transit_commute.models import BundleVersion, Capability, LineRef, Mode
 from custom_components.transit_commute.providers import (
     ProviderAuthError,
     ProviderConnectionError,
     ProviderError,
     ProviderRateLimitError,
+    ProviderTooLargeError,
 )
 from custom_components.transit_commute.providers.tfnsw import TfnswProvider
 
@@ -245,3 +251,242 @@ async def test_search_and_validate(hass):
     await p.async_validate()
     assert await p.async_search_stops("Cen") == []
     assert [c[0] for c in stub.calls["find_stop"]] == ["Central", "Cen"]
+
+
+REF_422 = LineRef(Mode.BUS, "422", "nsw:2459")
+
+
+def _csv(rows: list[list[str]]) -> str:
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(rows)
+    return out.getvalue()
+
+
+def make_gtfs_zip(tmp_path: Path) -> Path:
+    path = tmp_path / "gtfs.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "routes.txt",
+            "\ufeff"
+            + _csv(
+                [
+                    ["route_id", "route_short_name"],
+                    ["R422a", "422"],
+                    ["R422b", "422"],
+                    ["R10", "10"],
+                    ["RM", "M"],
+                ]
+            ),
+        )
+        zf.writestr(
+            "trips.txt",
+            _csv(
+                [
+                    ["route_id", "service_id", "trip_id", "shape_id"],
+                    ["R422a", "s", "t1", "S1"],
+                    ["R422b", "s", "t2", "S2"],
+                    ["R10", "s", "t3", "S3"],
+                    ["RM", "s", "t4", "S4"],
+                ]
+            ),
+        )
+        shape_rows = [["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"]]
+        for i, sid in enumerate(("S1", "S2", "S3", "S4")):
+            for n in range(3):
+                shape_rows.append(
+                    [sid, str(-33.9 + i * 0.01 + n * 0.001), str(151.2 + n * 0.001), str(n + 1)]
+                )
+        zf.writestr("shapes.txt", _csv(shape_rows))
+        zf.writestr(
+            "stops.txt",
+            _csv(
+                [
+                    ["stop_id", "stop_name", "stop_lat", "stop_lon"],
+                    ["A", "Alpha", "-33.9", "151.2"],
+                    ["B", "Beta", "-33.901", "151.201"],
+                    ["C", "Gamma", "-33.902", "151.202"],
+                ]
+            ),
+        )
+        st = [["trip_id", "stop_id", "stop_sequence", "arrival_time", "departure_time"]]
+        for tid in ("t1", "t2", "t3", "t4"):
+            for n, sid in enumerate("ABC"):
+                st.append([tid, sid, str(n + 1), "08:00:00", "08:00:00"])
+        zf.writestr("stop_times.txt", _csv(st))
+    return path
+
+
+async def test_read_outlines_matches_short_name(hass, tmp_path):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [REF_422])
+    assert {o.route_id for o in out} == {"R422a", "R422b"}
+    o = next(o for o in out if o.route_id == "R422a")
+    assert o.line_id == "nsw:2459" and o.trip_shapes == {"t1": "S1"}
+    assert [s.id for s in o.shape_stops["S1"]] == ["A", "B", "C"]
+    assert len(o.shapes["S1"]) == 3 and isinstance(o.shapes["S1"][0], tuple)
+
+
+async def test_read_outlines_metro_reads_every_route(hass, tmp_path):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    ref = LineRef(Mode.METRO, "M1 Metro North West & Bankstown Line", "nsw:M1")
+    out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [ref])
+    assert {o.route_id for o in out} == {"R422a", "R422b", "R10", "RM"}
+    assert {o.line_id for o in out} == {"nsw:M1"}
+
+
+async def test_read_outlines_no_match_is_empty(hass, tmp_path):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    ref = LineRef(Mode.BUS, "999", "nsw:9")
+    assert await p.async_read_outlines(make_gtfs_zip(tmp_path), [ref]) == []
+
+
+async def test_read_outlines_bad_zip(hass, tmp_path):
+    bad = tmp_path / "x.zip"
+    bad.write_bytes(b"nope")
+    with pytest.raises(ProviderError):
+        await TfnswProvider(hass, "k", client=MagicMock()).async_read_outlines(bad, [REF_422])
+
+
+async def test_read_outlines_missing_member(hass, tmp_path):
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("other.txt", "x")
+    with pytest.raises(ProviderError, match="Unreadable"):
+        await TfnswProvider(hass, "k", client=MagicMock()).async_read_outlines(path, [REF_422])
+
+
+async def test_fetch_bundle_too_large(hass, tmp_path):
+    client = MagicMock()
+    client.download_schedule.side_effect = ScheduleTooLargeError("big")
+    with pytest.raises(ProviderTooLargeError):
+        await TfnswProvider(hass, "k", client=client).async_fetch_bundle(
+            "buses", tmp_path / "b.zip", version=None, max_bytes=10
+        )
+
+
+async def test_fetch_bundle_maps_other_errors(hass, tmp_path):
+    client = MagicMock()
+    client.download_schedule.side_effect = NetworkError("down")
+    with pytest.raises(ProviderConnectionError):
+        await TfnswProvider(hass, "k", client=client).async_fetch_bundle(
+            "buses", tmp_path / "b.zip", version=None, max_bytes=10
+        )
+
+
+async def test_fetch_bundle_returns_version(hass, tmp_path):
+    client = MagicMock()
+    client.download_schedule.return_value = MagicMock(etag="e2", last_modified="Tue")
+    got = await TfnswProvider(hass, "k", client=client).async_fetch_bundle(
+        "buses", tmp_path / "b.zip", version=None, max_bytes=10
+    )
+    assert got == BundleVersion("e2", "Tue")
+
+
+async def test_fetch_bundle_not_modified_passes_version(hass, tmp_path):
+    client = MagicMock()
+    client.download_schedule.return_value = None
+    got = await TfnswProvider(hass, "k", client=client).async_fetch_bundle(
+        "buses", tmp_path / "b.zip", version=BundleVersion("e1", "Mon"), max_bytes=10
+    )
+    assert got is None
+    kwargs = client.download_schedule.call_args.kwargs
+    assert {"etag": "e1", "last_modified": "Mon", "max_bytes": 10}.items() <= kwargs.items()
+
+
+async def test_fetch_bundle_does_not_hold_lock(hass, tmp_path):
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow_download(*a, **k):
+        started.set()
+        release.wait(10)
+
+    client = StubClient(plan_trip=[])
+    client.download_schedule = slow_download  # type: ignore[method-assign]
+    p = TfnswProvider(hass, "k", client=client)  # type: ignore[arg-type]
+    task = hass.async_create_task(
+        p.async_fetch_bundle("buses", tmp_path / "b.zip", version=None, max_bytes=10)
+    )
+    try:
+        await hass.async_add_executor_job(started.wait, 5)
+        assert await asyncio.wait_for(p.async_plan("a", "b"), 5) == []
+    finally:
+        release.set()
+    await task
+
+
+async def test_vehicles_maps_positions(hass):
+    pos = VehiclePosition(
+        vehicle_id="v1",
+        trip_id="2618621",
+        route_id="2459_422",
+        latitude=-33.9,
+        longitude=151.2,
+        bearing=90.0,
+        speed=5.0,
+        timestamp=datetime.fromisoformat("2026-12-09T08:00:00+11:00"),
+    )
+    p, stub = provider(hass, vehicle_positions=[pos])
+    (v,) = await p.async_vehicles("buses")
+    assert (v.trip_id, v.route_id, v.latitude, v.longitude, v.bearing) == (
+        "2618621",
+        "2459_422",
+        -33.9,
+        151.2,
+        90.0,
+    )
+    assert v.updated == pos.timestamp and v.has_fix
+    assert stub.calls["vehicle_positions"] == [("buses",)]
+
+
+@pytest.mark.parametrize(
+    ("mode", "line", "feeds", "bundle"),
+    [
+        (Mode.BUS, "422", ("buses",), "buses"),
+        (Mode.SCHOOL_BUS, "422", ("buses",), "buses"),
+        (Mode.LIGHT_RAIL, "L1 Dulwich Hill Line", ("lightrail/innerwest",), "lightrail/innerwest"),
+        (Mode.LIGHT_RAIL, "L1", ("lightrail/innerwest",), "lightrail/innerwest"),
+        (
+            Mode.LIGHT_RAIL,
+            "L2 Randwick Line",
+            ("lightrail/cbdandsoutheast",),
+            "lightrail/cbdandsoutheast",
+        ),
+        (Mode.LIGHT_RAIL, "L3", ("lightrail/cbdandsoutheast",), "lightrail/cbdandsoutheast"),
+        (
+            Mode.LIGHT_RAIL,
+            "L4 Westmead & Carlingford Line",
+            ("lightrail/parramatta",),
+            "lightrail/parramatta",
+        ),
+        (Mode.LIGHT_RAIL, "NLR", ("lightrail/newcastle",), "lightrail/newcastle"),
+        (Mode.TRAIN, "T1", ("sydneytrains",), "sydneytrains"),
+        (
+            Mode.TRAIN,
+            "T4 Eastern Suburbs & Illawarra Line",
+            ("sydneytrains",),
+            "sydneytrains",
+        ),
+        (Mode.TRAIN, "Central Coast & Newcastle Line", ("sydneytrains",), "sydneytrains"),
+        (Mode.TRAIN, "Blue Mountains Line", ("sydneytrains",), "sydneytrains"),
+        (Mode.TRAIN, "Hunter Line", ("sydneytrains", "nswtrains"), "sydneytrains"),
+        (Mode.TRAIN, "Southern Highlands Line", ("sydneytrains", "nswtrains"), "sydneytrains"),
+        (Mode.TRAIN, "South Coast Line", ("sydneytrains", "nswtrains"), "sydneytrains"),
+        (Mode.TRAIN, "31 Something", (), None),
+        (
+            Mode.METRO,
+            "M1 Metro North West & Bankstown Line",
+            ("metro",),
+            "metro",
+        ),
+        (Mode.FERRY, "F1 Manly", ("ferries/sydneyferries",), "ferries/sydneyferries"),
+        (Mode.COACH, "635", (), None),
+        (Mode.COACH, "X", (), None),
+        (Mode.OTHER, "L1", (), None),
+    ],
+)
+def test_feed_and_bundle_table(hass, mode, line, feeds, bundle):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    ref = LineRef(mode, line, "nsw:1")
+    assert p.vehicle_feeds(ref) == feeds
+    assert p.schedule_bundle(ref) == bundle

@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
-from ..models import Alert, CapabilityCheck, Departure, Place, TripOption
+from ..models import (
+    Alert,
+    BundleVersion,
+    CapabilityCheck,
+    Departure,
+    LineRef,
+    Place,
+    RouteOutline,
+    TripOption,
+    Vehicle,
+)
 
 
 class ProviderError(Exception):
@@ -26,6 +38,10 @@ class ProviderRateLimitError(ProviderError):
     def __init__(self, message: str, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class ProviderTooLargeError(ProviderError):
+    """A download would exceed the allowed size."""
 
 
 class Provider(Protocol):
@@ -61,3 +77,27 @@ class Provider(Protocol):
 
     async def async_alerts(self) -> list[Alert]:
         """Return current service alerts."""
+
+    def vehicle_feeds(self, ref: LineRef) -> tuple[str, ...]:
+        """Return the vehicle feeds that may carry the line's trips (empty: none)."""
+
+    def schedule_bundle(self, ref: LineRef) -> str | None:
+        """Return the timetable bundle holding the line's routes, if any."""
+
+    async def async_vehicles(self, feed: str) -> list[Vehicle]:
+        """Return live vehicle positions from a feed."""
+
+    async def async_fetch_bundle(
+        self,
+        bundle: str,
+        dest: Path,
+        *,
+        version: BundleVersion | None,
+        max_bytes: int,
+    ) -> BundleVersion | None:
+        """Download a bundle to dest; None means not modified."""
+
+    async def async_read_outlines(
+        self, zip_path: Path, refs: Collection[LineRef]
+    ) -> list[RouteOutline]:
+        """Read the outlines of the refs' routes from a downloaded bundle."""
