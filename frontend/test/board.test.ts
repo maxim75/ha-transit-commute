@@ -18,7 +18,7 @@ const board = (departures: any[], over: Record<string, unknown> = {}): any => ({
   type: "board", name: "Central board", stop: { name: "Central Station" },
   departures, updated: null, capabilities: [], ...over,
 });
-const draw = (d: any, max = 8) => {
+const draw = (d: any, max: unknown = 8) => {
   const el = document.createElement("div");
   render(renderBoard(d, now, hass, max), el);
   return el;
@@ -51,6 +51,8 @@ describe("board layout", () => {
     expect(rows[0].querySelector(".struck")).not.toBeNull();
     expect(txt(rows[0])).toContain("Cancelled");
     expect(txt(rows[0])).not.toContain("min");
+    expect(rows[0].querySelector(".live-dot")).toBeNull();
+    expect(rows[0].querySelector(".headsign.struck")).not.toBeNull();
     expect(rows[1].querySelector(".live-dot")).toBeNull();
     expect(rows[1].querySelector(".scheduled")).not.toBeNull();
   });
@@ -65,5 +67,24 @@ describe("board layout", () => {
     const el = draw(board([dep({ planned: at(0), estimated: at(0) })]));
     expect(txt(el.querySelector(".board-row")!)).toContain("Now");
     expect(txt(el)).not.toContain("0 min");
+  });
+  it("normalises max departures", () => {
+    const many = board(Array.from({ length: 30 }, () => dep()));
+    const count = (m: unknown) => draw(many, m).querySelectorAll(".board-row").length;
+    expect(count(0)).toBe(8);
+    expect(count(-3)).toBe(8);
+    expect(count("abc")).toBe(8);
+    expect(count(NaN)).toBe(8);
+    expect(count("5")).toBe(5);
+    expect(count(50)).toBe(20);
+  });
+  it("uses estimated over planned for minutes", () => {
+    const el = draw(board([dep({ planned: at(5), estimated: at(9) })]));
+    expect(txt(el.querySelector(".board-row")!)).toContain("9 min");
+    expect(txt(el)).not.toContain("5 min");
+  });
+  it("tolerates null departures and null entries", () => {
+    expect(txt(draw(board(null as any)))).toContain("No departures in the next hour");
+    expect(draw(board([null, dep()])).querySelectorAll(".board-row").length).toBe(1);
   });
 });

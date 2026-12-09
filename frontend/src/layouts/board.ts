@@ -31,14 +31,19 @@ function renderRow(dep: Departure, now: Date): TemplateResult {
   </div>`;
 }
 
+function normaliseMax(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 ? Math.min(20, Math.floor(n)) : 8;
+}
+
 export function renderBoard(
   d: BoardDetails,
   now: Date,
   _hass: HomeAssistant,
-  maxDepartures: number,
+  maxDepartures: unknown,
 ): TemplateResult {
   const header = html`<div class="header"><span class="title">${d.stop?.name || d.name}</span></div>`;
-  const rows = (d.departures ?? []).filter(Boolean).slice(0, Math.max(0, maxDepartures));
+  const rows = (d.departures ?? []).filter(Boolean).slice(0, normaliseMax(maxDepartures));
   if (rows.length === 0) {
     return html`${header}<div class="message">${STRINGS.noDepartures}</div>`;
   }
