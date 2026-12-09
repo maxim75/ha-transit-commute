@@ -184,3 +184,25 @@ class FakeProvider:
     async def async_alerts(self) -> list[Alert]:
         self._record("async_alerts", (), {})
         return self.alerts
+
+
+def bus(
+    dep: datetime,
+    arr: datetime,
+    *,
+    line_id: str = "nsw:74440",
+    cancelled: bool = False,
+    dep_est: datetime | None = None,
+    arr_est: datetime | None = None,
+) -> TripOption:
+    """Build a single-leg bus option."""
+    return make_option(
+        make_leg(
+            dep=dep,
+            arr=arr,
+            line_id=line_id,
+            cancelled=cancelled,
+            dep_est=dep_est,
+            arr_est=arr_est,
+        )
+    )
