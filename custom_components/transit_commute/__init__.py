@@ -25,7 +25,12 @@ from .providers import ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
 
-PLATFORMS: list[Platform] = []
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.EVENT,
+    Platform.SWITCH,
+]
 
 
 def _subentry_state(entry: TransitCommuteConfigEntry) -> dict[str, tuple[str, Mapping[str, Any]]]:

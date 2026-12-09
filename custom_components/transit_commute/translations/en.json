@@ -171,6 +171,68 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "leave_by": {
+        "name": "Leave by"
+      },
+      "next_departure": {
+        "name": "Next departure"
+      },
+      "arrival": {
+        "name": "Arrival"
+      },
+      "delay": {
+        "name": "Delay"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "on_time": "On time",
+          "late": "Late",
+          "cancelled": "Cancelled",
+          "disrupted": "Disrupted",
+          "scheduled_only": "Scheduled only",
+          "no_service": "No service",
+          "inactive": "Inactive"
+        }
+      },
+      "next": {
+        "name": "Next departure"
+      }
+    },
+    "binary_sensor": {
+      "disruption": {
+        "name": "Disruption"
+      },
+      "connection_risk": {
+        "name": "Connection risk"
+      }
+    },
+    "event": {
+      "update": {
+        "name": "Update",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "delayed": "Delayed",
+              "cancelled": "Cancelled",
+              "connection_at_risk": "Connection at risk",
+              "disruption_started": "Disruption started",
+              "disruption_ended": "Disruption ended",
+              "vehicle_approaching": "Vehicle approaching",
+              "boarded": "Boarded"
+            }
+          }
+        }
+      }
+    },
+    "switch": {
+      "mute_alerts": {
+        "name": "Mute alerts"
+      }
+    }
+  },
   "issues": {
     "missing_vehicle_positions": {
       "title": "Live map unavailable",

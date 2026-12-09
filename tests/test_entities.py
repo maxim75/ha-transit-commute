@@ -1,0 +1,105 @@
+"""Journey and stop board entities."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from custom_components.transit_commute.binary_sensor import DisruptionBinarySensor
+from custom_components.transit_commute.const import ATTRIBUTION
+from tests.helpers import (
+    T,
+    board_subentry,
+    bus,
+    make_alert,
+    make_departure,
+    setup_entry,
+    setup_journey,
+)
+
+
+@pytest.fixture(autouse=True)
+async def sydney_time_zone(hass):
+    """Run Home Assistant in Sydney time, like the commuter."""
+    await hass.config.async_set_time_zone("Australia/Sydney")
+
+
+async def test_journey_states(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30), arr_est=T(8, 34))]
+    await setup_journey(hass, fake_provider)
+    leave_by = hass.states.get("sensor.home_to_work_leave_by")
+    assert dt_util.parse_datetime(leave_by.state) == T(8, 5)
+    assert leave_by.attributes["attribution"] == ATTRIBUTION
+    assert leave_by.attributes["walk_minutes"] == 5
+    assert leave_by.attributes["walk_source"] == "configured"
+    assert leave_by.attributes["line"] == "440"
+    assert leave_by.attributes["mode"] == "bus"
+    assert leave_by.attributes["is_realtime"] is True
+    assert hass.states.get("sensor.home_to_work_delay").state == "4"
+    assert hass.states.get("sensor.home_to_work_status").state == "late"
+    assert hass.states.get("binary_sensor.home_to_work_disruption").state == "off"
+    assert hass.states.get("binary_sensor.home_to_work_connection_risk").state == "off"
+    assert hass.states.get("sensor.home_to_work_next_departure").attributes["line"] == "440"
+
+
+async def test_disruption_attributes(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    await setup_journey(hass, fake_provider)
+    state = hass.states.get("binary_sensor.home_to_work_disruption")
+    assert state.state == "on"
+    assert state.attributes["alert_count"] == 1
+    assert state.attributes["titles"] == ["Delays"]
+
+
+async def test_inactive_state(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    await setup_journey(hass, fake_provider)
+    assert hass.states.get("sensor.home_to_work_leave_by").state == "unknown"
+    status = hass.states.get("sensor.home_to_work_status")
+    assert status.state == "inactive"
+    assert status.attributes["next_active"] == "2026-12-10T07:00:00+11:00"
+
+
+async def test_no_service_state(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = []
+    await setup_journey(hass, fake_provider)
+    assert hass.states.get("sensor.home_to_work_status").state == "no_service"
+    for key in ("leave_by", "next_departure", "arrival"):
+        assert hass.states.get(f"sensor.home_to_work_{key}").state == "unknown"
+
+
+async def test_board_next_skips_cancelled(hass, fake_provider):
+    fake_provider.departures = [
+        make_departure(planned=T(8, 0), cancelled=True),
+        make_departure(planned=T(8, 10), headsign="City", line="440"),
+    ]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    board.mark_watched()
+    await board.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.railway_square_next_departure")
+    assert state is not None
+    assert state.attributes["headsign"] == "City"
+    assert state.attributes["line"] == "440"
+    assert state.attributes["is_realtime"] is False
+    assert state.attributes["attribution"] == ATTRIBUTION
+
+
+async def test_entities_belong_to_subentry_device(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    coordinator = await setup_journey(hass, fake_provider)
+    registry = er.async_get(hass)
+    entry = registry.async_get("sensor.home_to_work_leave_by")
+    assert entry.unique_id == f"{coordinator.subentry_id}_leave_by"
+    assert entry.config_subentry_id == coordinator.subentry_id
+
+
+def test_titles_unrecorded():
+    assert "titles" in DisruptionBinarySensor._unrecorded_attributes

@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.transit_commute.const import DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
+from custom_components.transit_commute.coordinator import JourneySnapshot
 from custom_components.transit_commute.models import (
     Alert,
     Capability,
@@ -21,6 +22,7 @@ from custom_components.transit_commute.models import (
     Place,
     TripOption,
 )
+from custom_components.transit_commute.planning import Status
 
 if TYPE_CHECKING:
     from custom_components.transit_commute.coordinator import JourneyCoordinator
@@ -323,3 +325,25 @@ def return_details(**overrides: Any) -> dict[str, Any]:
         "window_end": "19:00:00",
     }
     return data | overrides
+
+
+def snap(**overrides: Any) -> JourneySnapshot:
+    """An active, on-time journey snapshot; override fields as needed."""
+    fields: dict[str, Any] = {
+        "active": True,
+        "next_active": None,
+        "status": Status.ON_TIME,
+        "options": (),
+        "leave_by": None,
+        "walk_minutes": 5,
+        "walk_source": "configured",
+        "next_departure": None,
+        "arrival": None,
+        "delay_minutes": 0,
+        "connection_risk": False,
+        "alerts": (),
+        "info_alerts": (),
+        "impact_minutes": None,
+        "updated": T(8, 0),
+    }
+    return JourneySnapshot(**(fields | overrides))
