@@ -6,6 +6,7 @@ import hashlib
 from unittest.mock import patch
 
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.transit_commute.card import CARD_PATH, CARD_URL, async_register_card
 from tests.helpers import setup_entry
@@ -36,3 +37,9 @@ async def test_register_card_without_http_does_nothing(hass):
     with patch("homeassistant.components.frontend.add_extra_js_url") as add:
         await async_register_card(hass)
     add.assert_not_called()
+
+
+async def test_missing_card_file_does_not_fail_setup(hass, fake_provider, tmp_path):
+    with patch("custom_components.transit_commute.card.CARD_PATH", tmp_path / "missing.js"):
+        entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.LOADED

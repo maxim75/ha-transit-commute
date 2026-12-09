@@ -24,10 +24,14 @@ async def async_register_card(hass: HomeAssistant) -> None:
     if getattr(hass, "http", None) is None:
         _LOGGER.debug("No HTTP server; not serving the dashboard card")
         return
-    digest = await hass.async_add_executor_job(_file_hash, CARD_PATH)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=True)]
-    )
+    try:
+        digest = await hass.async_add_executor_job(_file_hash, CARD_PATH)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=True)]
+        )
+    except OSError as err:
+        _LOGGER.warning("Could not serve the dashboard card %s: %s", CARD_PATH, err)
+        return
     if "frontend" not in hass.config.components:
         _LOGGER.debug("Frontend not loaded; the card is served but not added to dashboards")
         return

@@ -6,11 +6,14 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from homeassistant.const import CONF_API_KEY
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.transit_commute.const import DOMAIN
 from custom_components.transit_commute.models import Capability
 from custom_components.transit_commute.providers import ProviderConnectionError
 from tests.helpers import (
+    BOARD_DATA,
     JOURNEY_DATA,
     T,
     board_subentry,
@@ -240,3 +243,19 @@ async def test_list_skips_unloaded(hass, hass_ws_client, fake_provider):
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "transit_commute/list"})
     assert (await client.receive_json())["result"] == {"items": []}
+
+
+async def test_list_spans_entries(hass, hass_ws_client, fake_provider):
+    await setup_entry(hass, [journey_subentry(JOURNEY_DATA | {"name": "Zed"})])
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "def"},
+        subentries_data=[board_subentry(BOARD_DATA | {"name": "alpha"})],
+    )
+    second.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "transit_commute/list"})
+    items = (await client.receive_json())["result"]["items"]
+    assert [i["name"] for i in items] == ["alpha", "Zed"]
