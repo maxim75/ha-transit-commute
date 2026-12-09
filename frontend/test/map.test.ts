@@ -113,6 +113,20 @@ describe("map layout", () => {
     expect(el.querySelectorAll("rect.origin-stop").length).toBe(1);
   });
 
+  it("loop route labels a shared start and end stop once", () => {
+    const el = draw(details({
+      geometry: geometry({
+        stops: [
+          { id: "s0", name: "Station St", latitude: -33.9, longitude: 151.1 },
+          { id: "s1", name: "Origin Rd", latitude: -33.86, longitude: 151.2 },
+          { id: "s2", name: "Station St", latitude: -33.9001, longitude: 151.1002 },
+        ],
+      }),
+    }));
+    const names = Array.from(el.querySelectorAll("text.stop-label")).map((t) => t.textContent);
+    expect(names).toEqual(["Origin Rd", "Station St"]);
+  });
+
   it("degrades with null bearing, stale gps and no geometry", () => {
     const noArrow = draw(details({ tracking: tracking({ vehicle: vehicle({ bearing: null }) }) }));
     expect(noArrow.querySelector(".bus")).not.toBeNull();
@@ -139,12 +153,12 @@ describe("map layout", () => {
     const noTracking = draw(details({ tracking: null }));
     expect(noTracking.querySelector("svg.route")).not.toBeNull();
     expect(noTracking.querySelector(".bus")).toBeNull();
-    expect(txt(noTracking)).toContain("Live position shows from 30 min before departure");
+    expect(txt(noTracking)).not.toContain("Live position shows");
     expect(txt(noTracking.querySelector(".answer")!).trim()).toBe("6 min");
 
     const noVehicle = draw(details({ tracking: tracking({ vehicle: null }) }));
     expect(noVehicle.querySelector(".bus")).toBeNull();
-    expect(txt(noVehicle)).toContain("Live position shows from 30 min before departure");
+    expect(txt(noVehicle)).not.toContain("Live position shows");
     expect(txt(noVehicle.querySelector(".answer")!)).toContain("6 min · 3 stops away");
 
     const inactive = draw(details({ active: false, next_active: null }));
@@ -221,14 +235,35 @@ describe("map layout", () => {
     expect(solid.querySelector("polyline.rest")!.getAttribute("stroke-dasharray")).toBeNull();
   });
 
+  it("departed buses ringed, coming ones dotted, opposite way hidden", () => {
+    // route runs east; origin is vertex 2 (-33.86, 151.2)
+    const el = draw(details({
+      tracking: tracking({
+        vehicle: null,
+        others: [
+          vehicle({ latitude: -33.88, longitude: 151.15, bearing: 70 }), // before origin, eastbound
+          vehicle({ latitude: -33.845, longitude: 151.28, bearing: 80 }), // past origin, eastbound
+          vehicle({ latitude: -33.85, longitude: 151.25, bearing: 260 }), // westbound
+          vehicle({ latitude: -33.85, longitude: 151.25, bearing: null }), // past origin, no bearing
+        ],
+      }),
+    }));
+    expect(el.querySelectorAll("circle.other-bus").length).toBe(3);
+    const departed = el.querySelectorAll("circle.other-bus.departed");
+    expect(departed.length).toBe(2);
+    expect(departed[0].getAttribute("fill")).toBe("var(--card-background-color, #fff)");
+    expect(departed[0].getAttribute("stroke")).toBe("#8a94a6");
+    expect(el.querySelectorAll("circle.other-bus:not(.departed)").length).toBe(1);
+  });
+
   it("others drawn muted", () => {
     const el = draw(details({
       tracking: tracking({ others: [vehicle({ latitude: -33.85, longitude: 151.25 }), vehicle({ latitude: -33.9, longitude: 151.1 })] }),
     }));
     const others = el.querySelectorAll("circle.other-bus");
     expect(others.length).toBe(2);
-    expect(others[0].getAttribute("r")).toBe("3.5");
-    expect(others[0].getAttribute("fill")).toBe("#8a94a6");
+    expect(others[1].getAttribute("r")).toBe("3.5");
+    expect(others[1].getAttribute("fill")).toBe("#8a94a6");
   });
 });
 

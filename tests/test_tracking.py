@@ -205,6 +205,19 @@ def test_match_vehicles_ignores_no_fix_and_lists_route_others():
     assert match_vehicles("t4", vs) == (None, ())
 
 
+def test_match_vehicles_lists_route_before_own_vehicle_appears():
+    vs = [
+        veh(T(8, 0), trip="t2", route="r1"),
+        veh(T(8, 0), trip="t3", route="r2"),
+        veh(T(8, 0), trip="t5", route=None),
+    ]
+    match, others = match_vehicles("t1", vs, ("r1",))
+    assert match is None and [v.trip_id for v in others] == ["t2"]
+    # the matched vehicle's own route wins over the timetable's
+    match, others = match_vehicles("t3", vs + [veh(T(8, 0), trip="t6", route="r2")], ("r1",))
+    assert match.trip_id == "t3" and [v.trip_id for v in others] == ["t6"]
+
+
 def test_dropped_trip_stays_until_expiry_then_later_takes_over():
     prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
     only_t2 = snapshot_of(leg("t2", dep=T(8, 10), arr=T(8, 40)))

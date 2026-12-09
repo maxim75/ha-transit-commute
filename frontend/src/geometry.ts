@@ -86,6 +86,27 @@ export function projectLine(
   return (points ?? []).map((p) => project(p?.[0], p?.[1]));
 }
 
+/**
+ * Compass heading (degrees, 0 = north) of the route at vertex `i`, taken from
+ * the segment leaving it (the one arriving, at the last vertex); null if flat.
+ */
+export function headingAt(points: LatLon[], i: number): number | null {
+  const pts = points ?? [];
+  const a = i + 1 < pts.length ? pts[i] : pts[i - 1];
+  const b = i + 1 < pts.length ? pts[i + 1] : pts[i];
+  if (!finite(a) || !finite(b)) return null;
+  const dy = b[0] - a[0];
+  const dx = (b[1] - a[1]) * Math.cos(a[0] * RAD);
+  if (dx === 0 && dy === 0) return null;
+  return ((Math.atan2(dx, dy) / RAD) + 360) % 360;
+}
+
+/** Smallest angle between two headings, 0–180. */
+export function headingGap(a: number, b: number): number {
+  const d = Math.abs((((a - b) % 360) + 360) % 360);
+  return d > 180 ? 360 - d : d;
+}
+
 /** Index of the vertex nearest to `target`; 0 when there are no usable points. */
 export function nearestIndex(points: LatLon[], target: LatLon): number {
   const pts = points ?? [];

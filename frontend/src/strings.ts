@@ -18,7 +18,6 @@ export const STRINGS = {
   noDepartures: "No departures in the next hour",
   liveUnavailable: "Live position unavailable",
   routeUnavailable: "Route not available yet",
-  liveFrom: "Live position shows from 30 min before departure",
   approximate: "approximate",
   onBoard: "On board",
   arrive: "arrive",
