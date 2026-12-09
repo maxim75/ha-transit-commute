@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from custom_components.transit_commute.models import (
     Alert,
+    Capability,
     Departure,
     Leg,
     Mode,
@@ -120,3 +122,65 @@ def make_alert(
         stop_ids=frozenset(stop_ids),
         periods=tuple(periods),
     )
+
+
+class FakeProvider:
+    """A configurable in-memory Provider that records its calls."""
+
+    name = "fake"
+
+    def __init__(self) -> None:
+        """Start with every capability and no data."""
+        self.capabilities: frozenset[Capability] = frozenset(Capability)
+        self.stops: list[Place] = []
+        self.nearby: list[Place] = []
+        self.options: list[TripOption] = []
+        self.usual_options: list[TripOption] = []
+        self.departures: list[Departure] = []
+        self.alerts: list[Alert] = []
+        self.raise_on: dict[str, Exception] = {}
+        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def _record(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        self.calls.append((method, args, kwargs))
+        if method in self.raise_on:
+            raise self.raise_on[method]
+
+    async def async_validate(self) -> None:
+        self._record("async_validate", (), {})
+
+    async def async_capabilities(self) -> frozenset[Capability]:
+        self._record("async_capabilities", (), {})
+        return self.capabilities
+
+    async def async_search_stops(self, query: str, limit: int = 10) -> list[Place]:
+        self._record("async_search_stops", (query,), {"limit": limit})
+        return self.stops
+
+    async def async_nearby_stops(self, latitude: float, longitude: float) -> list[Place]:
+        self._record("async_nearby_stops", (latitude, longitude), {})
+        return self.nearby
+
+    async def async_plan(
+        self,
+        origin_id: str,
+        destination_id: str,
+        *,
+        when: datetime | None = None,
+        arrive_by: bool = False,
+        realtime: bool = True,
+    ) -> list[TripOption]:
+        self._record(
+            "async_plan",
+            (origin_id, destination_id),
+            {"when": when, "arrive_by": arrive_by, "realtime": realtime},
+        )
+        return self.options if realtime else self.usual_options
+
+    async def async_departures(self, stop_id: str) -> list[Departure]:
+        self._record("async_departures", (stop_id,), {})
+        return self.departures
+
+    async def async_alerts(self) -> list[Alert]:
+        self._record("async_alerts", (), {})
+        return self.alerts

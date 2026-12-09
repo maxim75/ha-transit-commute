@@ -1,11 +1,121 @@
-"""Config flow for Transit Commute (placeholder until the setup flow lands)."""
+"""Config flow for Transit Commute."""
 
-from homeassistant.config_entries import ConfigFlow
+from __future__ import annotations
+
+from collections.abc import Mapping
+from hashlib import sha256
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.const import CONF_API_KEY
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import DOMAIN
+from .models import Capability
+from .providers import ProviderAuthError, ProviderConnectionError, ProviderError
+from .providers.tfnsw import TfnswProvider
+
+PORTAL_URL = "https://opendata.transport.nsw.gov.au/"
+KEY_SCHEMA = vol.Schema(
+    {vol.Required(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}
+)
+
+
+def _product_status(enabled: bool, product: str) -> str:
+    """Describe whether an optional API product is available."""
+    return "enabled" if enabled else f'not available (add "{product}" to your application)'
 
 
 class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Placeholder handler so Home Assistant can load config entries."""
+    """Handle the API key setup, product check and reauth."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Initialise the flow."""
+        self._api_key: str | None = None
+        self._capabilities: frozenset[Capability] = frozenset()
+
+    async def _validate(self, api_key: str) -> tuple[str | None, frozenset[Capability]]:
+        """Return (error key, capabilities) for an API key."""
+        provider = TfnswProvider(self.hass, api_key)
+        try:
+            await provider.async_validate()
+            return None, await provider.async_capabilities()
+        except ProviderAuthError:
+            return "invalid_auth", frozenset()
+        except ProviderConnectionError:
+            return "cannot_connect", frozenset()
+        except ProviderError:
+            return "unknown", frozenset()
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the API key."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            api_key = user_input[CONF_API_KEY]
+            await self.async_set_unique_id(sha256(api_key.encode()).hexdigest()[:16])
+            self._abort_if_unique_id_configured()
+            error, capabilities = await self._validate(api_key)
+            if error is None:
+                self._api_key = api_key
+                self._capabilities = capabilities
+                return await self.async_step_products()
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(KEY_SCHEMA, user_input),
+            description_placeholders={"portal_url": PORTAL_URL},
+            errors=errors,
+        )
+
+    async def async_step_products(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show which optional products the key can use, then create the entry."""
+        if user_input is not None:
+            return self.async_create_entry(title="TfNSW", data={CONF_API_KEY: self._api_key})
+        caps = self._capabilities
+        return self.async_show_form(
+            step_id="products",
+            description_placeholders={
+                "live_map": _product_status(
+                    Capability.VEHICLE_POSITIONS in caps,
+                    "Public Transport - Realtime Vehicle Positions",
+                ),
+                "route_outlines": _product_status(
+                    Capability.ROUTE_SHAPES in caps,
+                    "Public Transport - Timetables - For Realtime",
+                ),
+            },
+        )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """Start reauthentication."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for a new API key."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error, _ = await self._validate(user_input[CONF_API_KEY])
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    self._get_reauth_entry(),
+                    unique_id=sha256(user_input[CONF_API_KEY].encode()).hexdigest()[:16],
+                    data={CONF_API_KEY: user_input[CONF_API_KEY]},
+                )
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=KEY_SCHEMA,
+            description_placeholders={"portal_url": PORTAL_URL},
+            errors=errors,
+        )

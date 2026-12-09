@@ -3,11 +3,31 @@
     "step": {
       "user": {
         "title": "Transit Commute",
-        "description": "Enter your Transport for NSW API key.",
+        "description": "Enter your Transport for NSW API key. Get one from {portal_url}.",
+        "data": {
+          "api_key": "API key"
+        }
+      },
+      "products": {
+        "title": "API products",
+        "description": "Optional products on your key:\n- Live map (vehicle positions): {live_map}\n- Route outlines on the map: {route_outlines}\n\nYou can add products to your application at any time and reload the integration."
+      },
+      "reauth_confirm": {
+        "title": "Re-enter your API key",
+        "description": "Your Transport for NSW API key was rejected. Enter a new key from {portal_url}.",
         "data": {
           "api_key": "API key"
         }
       }
+    },
+    "error": {
+      "invalid_auth": "The API key was rejected.",
+      "cannot_connect": "Could not reach Transport for NSW.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This API key is already configured.",
+      "reauth_successful": "The API key was updated."
     }
   }
 }
