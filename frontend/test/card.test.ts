@@ -68,7 +68,7 @@ describe("card data states", () => {
     await flush(el);
     expect(text(el)).toContain("Home to Work");
     expect(text(el)).toContain("On time");
-    expect(text(el)).toContain("Data: Transport for NSW, CC BY 4.0");
+    expect(text(el)).not.toContain("Transport for NSW");
     expect(text(el)).not.toContain("Loading…");
   });
 
@@ -172,6 +172,18 @@ describe("card data states", () => {
     }
     await vi.advanceTimersByTimeAsync(20000);
     expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("follows the HA dark mode for route ink", async () => {
+    const el = mk(vi.fn().mockResolvedValue(journey("J")));
+    await flush(el);
+    expect(el.hasAttribute("dark")).toBe(false);
+    el.hass = { ...el.hass!, themes: { darkMode: true } };
+    await el.updateComplete;
+    expect(el.hasAttribute("dark")).toBe(true);
+    el.hass = { ...el.hass!, themes: { darkMode: false } };
+    await el.updateComplete;
+    expect(el.hasAttribute("dark")).toBe(false);
   });
 
   it("hass set after connect starts polling", async () => {

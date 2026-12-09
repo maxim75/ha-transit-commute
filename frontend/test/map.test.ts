@@ -59,7 +59,7 @@ describe("map layout", () => {
     expect(txt(el.querySelector(".answer")!)).toContain("6 min · 3 stops away");
     const el2 = draw(details({ tracking: tracking({ stops_away: null }) }));
     expect(txt(el2.querySelector(".answer")!).trim()).toBe("6 min");
-    expect(el.querySelector("svg.route")!.getAttribute("viewBox")).toBe("0 0 320 180");
+    expect(el.querySelector("svg.route")!.getAttribute("viewBox")).toMatch(/^0 0 320 \d+$/);
   });
 
   it("boarded shows arrive", () => {
@@ -74,7 +74,7 @@ describe("map layout", () => {
     expect(approach.getAttribute("stroke")).toBe("#e8731b");
     expect(approach.getAttribute("stroke-width")).toBe("4");
     const rest = el.querySelector("polyline.rest")!;
-    expect(rest.getAttribute("stroke")).toBe("#1b2a4a");
+    expect(rest.getAttribute("stroke")).toBe("var(--tc-ink, #1b2a4a)");
     expect(rest.getAttribute("stroke-width")).toBe("2");
     expect(el.querySelector("polyline.travelled")!.getAttribute("opacity")).toBe("0.3");
     const origin = el.querySelector("rect.origin-stop")!;
@@ -192,13 +192,14 @@ describe("map layout", () => {
         others: [vehicle({ latitude: -33.5, longitude: 151.6 })],
       }),
     }));
+    const h = parseFloat(el.querySelector("svg.route")!.getAttribute("viewBox")!.split(" ")[3]);
     for (const c of Array.from(el.querySelectorAll("circle.bus, circle.other-bus"))) {
       const x = parseFloat(c.getAttribute("cx")!);
       const y = parseFloat(c.getAttribute("cy")!);
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(320);
       expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeLessThanOrEqual(180);
+      expect(y).toBeLessThanOrEqual(h);
     }
   });
 
@@ -300,7 +301,7 @@ describe("map card", () => {
     await el.updateComplete;
     expect(root.querySelector("svg.route")).toBeNull();
     expect(root.querySelector(".strip")).not.toBeNull();
-    expect(root.textContent).toContain("Data: Transport for NSW, CC BY 4.0");
+    expect(root.textContent).not.toContain("Transport for NSW");
     (root.querySelector(".journey-tap") as HTMLElement).click();
     await el.updateComplete;
     expect(root.querySelector("svg.route")).not.toBeNull();
@@ -320,6 +321,25 @@ describe("map card", () => {
     btn().click();
     await el.updateComplete;
     expect(root.querySelector("svg.route")).not.toBeNull();
+  });
+
+  it("map toggle sits on the answer line and toggles once", async () => {
+    const el = await mount("map");
+    const root = el.shadowRoot!;
+    const btn = root.querySelector(".answer-row button.view-toggle") as HTMLButtonElement;
+    expect(btn).not.toBeNull();
+    btn.click();
+    await el.updateComplete;
+    expect(root.querySelector("svg.route")).toBeNull();
+  });
+
+  it("map height follows the route shape", () => {
+    const h = (pts: [number, number][]) => {
+      const el = draw(details({ geometry: geometry({ points: pts }), tracking: tracking({ vehicle: null }) }));
+      return parseFloat(el.querySelector("svg.route")!.getAttribute("viewBox")!.split(" ")[3]);
+    };
+    expect(h([[-33.9, 151.0], [-33.9, 151.5]])).toBe(160); // wide: minimum
+    expect(h([[-34.0, 151.0], [-33.5, 151.01]])).toBe(320); // tall: capped at square
   });
 
   it("journey layout is not tappable", async () => {

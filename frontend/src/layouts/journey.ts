@@ -61,7 +61,7 @@ function segStyle(s: StripSegment, grow: number): string {
     return base + (s.risky ? `background:${COLORS.red};` : "background:transparent;");
   }
   if (s.mode === "walk") {
-    return base + `background:${COLORS.grey};border:1px dashed ${COLORS.navy};`;
+    return base + `background:${COLORS.grey};border:1px dashed ${COLORS.ink};`;
   }
   return base + `background:${modeColor(s.mode)};`;
 }

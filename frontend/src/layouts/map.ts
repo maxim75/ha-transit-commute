@@ -1,6 +1,6 @@
 import { html, nothing, svg } from "lit";
 import type { SVGTemplateResult, TemplateResult } from "lit";
-import { makeProjector, nearestIndex, splitRoute } from "../geometry";
+import { fitHeight, makeProjector, nearestIndex, splitRoute } from "../geometry";
 import type { LatLon, Range, XY } from "../geometry";
 import { STRINGS } from "../strings";
 import { COLORS } from "../styles";
@@ -9,8 +9,10 @@ import type { HomeAssistant, JourneyDetails, Tracking, Vehicle } from "../types"
 import { isOptionCancelled, renderHeader, renderInactive, renderNoOptions } from "./leave-by";
 
 const W = 320;
-const H = 180;
-const PAD = 16;
+// Map height follows the route shape: wide routes get a short strip, tall ones up to a square.
+const MIN_H = 160;
+const MAX_H = 320;
+const PAD = 12;
 const DASH = "5 4";
 const GREY_AFTER_S = 60;
 const STALE_AFTER_S = 180;
@@ -47,13 +49,18 @@ function renderAnswer(
   d: JourneyDetails,
   now: Date,
   hass: HomeAssistant,
+  aside: TemplateResult | typeof nothing,
 ): TemplateResult {
   const answer = answerText(d, now, hass);
-  if (!answer) return renderNoOptions(d, now, hass);
-  return answer.cancelled
+  if (!answer) return html`${renderNoOptions(d, now, hass)}${asideRow(aside)}`;
+  const main = answer.cancelled
     ? html`<div class="answer leave-main" style="color:${COLORS.red}">${answer.text}</div>`
     : html`<div class="answer leave-main">${answer.text}</div>`;
+  return html`<div class="answer-row">${main}${aside}</div>`;
 }
+
+const asideRow = (aside: TemplateResult | typeof nothing) =>
+  aside === nothing ? nothing : html`<div class="view-toggle-row">${aside}</div>`;
 
 const note = (text: string) => html`<div class="message map-note">${text}</div>`;
 
@@ -121,10 +128,16 @@ function labelX(x: number): number {
   return Math.min(W - 30, Math.max(30, x));
 }
 
-export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {
+/** `aside` (e.g. the view toggle) sits on the answer line to save a row for the map. */
+export function renderMap(
+  d: JourneyDetails,
+  now: Date,
+  hass: HomeAssistant,
+  aside: TemplateResult | typeof nothing = nothing,
+): TemplateResult {
   const header = renderHeader(d);
-  if (d.active === false) return html`${header}${renderInactive(d, now, hass)}`;
-  const answer = renderAnswer(d, now, hass);
+  if (d.active === false) return html`${header}${asideRow(aside)}${renderInactive(d, now, hass)}`;
+  const answer = renderAnswer(d, now, hass, aside);
   if (!(d.capabilities ?? []).includes("vehicle_positions")) {
     return html`${header}${answer}${note(STRINGS.liveUnavailable)}`;
   }
@@ -147,6 +160,7 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
     ...(v ? [[v.latitude, v.longitude] as LatLon] : []),
     ...otherVs.map((o) => [o.latitude, o.longitude] as LatLon),
   ];
+  const H = fitHeight(extent, W, PAD, MIN_H, MAX_H);
   const project = makeProjector(extent, W, H, PAD);
   const pts = points.map(([lat, lon]) => project(lat, lon));
   const stops = (Array.isArray(g.stops) ? g.stops : []).filter(Boolean);
@@ -168,7 +182,7 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
     if (i === originIdx)
       return svg`<rect class="origin-stop" x=${x - 3.5} y=${y - 3.5} width="7" height="7" fill=${COLORS.orange}></rect>`;
     if (i !== 0 && i !== stops.length - 1) return nothing;
-    return svg`<circle class="stop" cx=${x} cy=${y} r="2.5" fill="var(--card-background-color, #fff)" stroke=${COLORS.navy} stroke-width="1.2"></circle>`;
+    return svg`<circle class="stop" cx=${x} cy=${y} r="2.5" fill="var(--card-background-color, #fff)" stroke=${COLORS.ink} stroke-width="1.2"></circle>`;
   });
   const labelIdx = [...new Set([0, originIdx, stops.length - 1])].filter(
     (i) => i >= 0 && i < stops.length,
@@ -192,9 +206,9 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
     : nothing;
 
   return html`${header}${answer}
-    <svg class="route" viewBox="0 0 320 180" width="100%" role="img" aria-label=${d.name ?? ""}>
-      ${polyline(pts, split.travelled, "travelled", COLORS.navy, 2, dashed, 0.3)}
-      ${polyline(pts, split.rest, "rest", COLORS.navy, 2, dashed)}
+    <svg class="route" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label=${d.name ?? ""}>
+      ${polyline(pts, split.travelled, "travelled", COLORS.ink, 2, dashed, 0.3)}
+      ${polyline(pts, split.rest, "rest", COLORS.ink, 2, dashed)}
       ${polyline(pts, split.approach, "approach", COLORS.orange, 4, dashed)}
       ${stopMarks}${labels}${others}${bus}${approx}
     </svg>

@@ -60,6 +60,7 @@ export class TransitCommuteCard extends LitElement {
   }
 
   protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("hass")) this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
     if (changed.has("hass") && this.isConnected && this._pollers.size === 0) {
       this._startPolling();
     }
@@ -159,6 +160,18 @@ export class TransitCommuteCard extends LitElement {
     this._showJourney = !this._showJourney;
   };
 
+  // Lives inside the tappable body, so stop the click reaching it and toggling twice.
+  private _toggleButton(label: string): TemplateResult {
+    return html`<button
+      type="button"
+      class="view-toggle"
+      @click=${(e: Event) => {
+        e.stopPropagation();
+        this._toggleMap();
+      }}
+    >${label}</button>`;
+  }
+
   private _tappable(cls: string, label: string, body: TemplateResult): TemplateResult {
     return html`<div class="view-toggle-row">
         <button type="button" class="view-toggle" @click=${this._toggleMap}>${label}</button>
@@ -173,7 +186,9 @@ export class TransitCommuteCard extends LitElement {
       case "map":
         return this._showJourney
           ? this._tappable("journey-tap", STRINGS.showMap, renderJourney(d, now, hass))
-          : this._tappable("map-tap", STRINGS.showJourney, renderMap(d, now, hass));
+          : html`<div class="map-tap compact" @click=${this._toggleMap}>
+              ${renderMap(d, now, hass, this._toggleButton(STRINGS.showJourney))}
+            </div>`;
       default:
         return renderLeaveBy(d, now, hass);
     }
@@ -222,8 +237,7 @@ export class TransitCommuteCard extends LitElement {
 
   protected render(): TemplateResult | typeof nothing {
     if (!this._config) return nothing;
-    return html`<ha-card>${this._body()}
-      <div class="attribution">${STRINGS.attribution}</div></ha-card>`;
+    return html`<ha-card>${this._body()}</ha-card>`;
   }
 }
 

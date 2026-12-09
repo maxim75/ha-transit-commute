@@ -1,7 +1,6 @@
 export const STRINGS = {
   title: "Transit Commute",
   loading: "Loading…",
-  attribution: "Data: Transport for NSW, CC BY 4.0",
   chooseJourney: "Choose a journey",
   chooseBoard: "Choose a stop board",
   removed: "This journey or stop board was removed. Edit the card to choose another.",
