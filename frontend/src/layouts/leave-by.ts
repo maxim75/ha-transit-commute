@@ -16,15 +16,21 @@ export function isOptionCancelled(option: Option | null | undefined): boolean {
   return (option?.legs ?? []).some((l) => l && l.mode !== "walk" && l.is_cancelled === true);
 }
 
+export function renderLineBadge(
+  mode: string,
+  line: string | null | undefined,
+  struck = false,
+): TemplateResult | typeof nothing {
+  const text = lineBadge(line);
+  return text
+    ? html`<span class="badge ${struck ? "struck" : ""}" style="background:${modeColor(mode)}">${text}</span>`
+    : nothing;
+}
+
 export function renderBadges(legs: Leg[] | null | undefined): TemplateResult {
   const badges = (legs ?? [])
     .filter((l) => l && l.mode !== "walk")
-    .map((l) => {
-      const text = lineBadge(l.line);
-      return text
-        ? html`<span class="badge ${l.is_cancelled ? "struck" : ""}" style="background:${modeColor(l.mode)}">${text}</span>`
-        : nothing;
-    });
+    .map((l) => renderLineBadge(l.mode, l.line, !!l.is_cancelled));
   return html`${badges}`;
 }
 

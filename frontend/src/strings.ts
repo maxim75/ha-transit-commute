@@ -16,6 +16,7 @@ export const STRINGS = {
   noUpcoming: "No upcoming window",
   noServices: "No services found",
   live: "live",
+  noDepartures: "No departures in the next hour",
 } as const;
 
 export const OCCUPANCY: Record<string, string> = {

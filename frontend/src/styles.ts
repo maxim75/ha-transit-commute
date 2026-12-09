@@ -63,6 +63,25 @@ export const cardStyles = css`
     margin-top: 6px;
     font-size: 13px;
   }
+  .board-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .board-row .headsign {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .platform,
+  .occupancy {
+    font-size: 12px;
+    opacity: 0.7;
+  }
   .badge {
     display: inline-block;
     color: #fff;
