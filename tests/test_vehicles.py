@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_KEY
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -12,7 +13,10 @@ from custom_components.transit_commute.coordinator import JourneyCoordinator
 from custom_components.transit_commute.models import (
     Capability,
 )
-from custom_components.transit_commute.providers import ProviderConnectionError
+from custom_components.transit_commute.providers import (
+    ProviderAuthError,
+    ProviderConnectionError,
+)
 from tests.helpers import (
     JOURNEY_DATA,
     T,
@@ -286,3 +290,23 @@ async def test_failed_cycle_does_not_commit_latch(hass, fake_provider, freezer):
     del fake_provider.raise_on["async_vehicles"]
     await vehicles.async_refresh()
     assert vehicles._done == {sid} and set(vehicles.data) == {"other"}
+
+
+async def test_feed_auth_error_keeps_tracking_without_reauth(hass, fake_provider, freezer, caplog):
+    entry = await start(hass, fake_provider)
+    vehicles = entry.runtime_data.vehicles
+    await vehicles.async_refresh()
+    first = vehicles.data
+    fake_provider.raise_on["async_vehicles"] = ProviderAuthError("403")
+    freezer.tick(timedelta(seconds=30))
+    await vehicles.async_refresh()
+    await hass.async_block_till_done()
+    assert vehicles.data is first and vehicles.last_update_success
+    assert "buses" in caplog.text and "403" in caplog.text
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert entry.state is ConfigEntryState.LOADED
+    freezer.tick(STALE_AFTER + timedelta(seconds=1))
+    await vehicles.async_refresh()
+    await hass.async_block_till_done()
+    assert not vehicles.last_update_success
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)

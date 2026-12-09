@@ -456,7 +456,7 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
             for feeds in feeds_of.values():
                 for feed in feeds:
                     if feed not in fetched:
-                        fetched[feed] = await self.provider.async_vehicles(feed)
+                        fetched[feed] = await self._async_feed(feed)
 
         result: dict[str, Tracking] = {}
         new_trips: dict[str, TrackedTrip] = {}
@@ -484,6 +484,18 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
             )
         self._trips, self._done = new_trips, done
         return result
+
+    async def _async_feed(self, feed: str) -> list[Vehicle]:
+        """Fetch one feed; an auth error there is not the whole key's.
+
+        A key that loses the vehicle product is caught by the daily product
+        re-check, so the error takes the stale path rather than reauth.
+        """
+        try:
+            return await self.provider.async_vehicles(feed)
+        except ProviderAuthError as err:
+            _LOGGER.warning("Vehicle feed %s refused the API key: %s", feed, err)
+            raise ProviderError(str(err)) from err
 
 
 @callback
