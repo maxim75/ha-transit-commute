@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from .const import (
     PORTAL_URL,
     STALE_AFTER,
     USUAL_OPTION_TTL,
+    WINDOW_LEAD,
 )
 from .disruption import impact_minutes, journey_keys, split_alerts
 from .journey_config import JourneyConfig, StopBoardConfig
@@ -97,6 +99,13 @@ class _ProviderCoordinator[DataT](DataUpdateCoordinator[DataT]):
         """Data to keep returning after a transient failure, if any."""
         return None
 
+    def _stale_or_fail(self, failure: UpdateFailed, err: ProviderError) -> DataT:
+        """Return the stale data if allowed, else raise the failure."""
+        if (stale := self._stale_data()) is not None:
+            _LOGGER.debug("%s: keeping the last data after error: %s", self.name, err)
+            return stale
+        raise failure from err
+
     async def _async_update_data(self) -> DataT:
         try:
             data = await self._async_fetch()
@@ -105,12 +114,9 @@ class _ProviderCoordinator[DataT](DataUpdateCoordinator[DataT]):
         except ProviderRateLimitError as err:
             retry = timedelta(seconds=err.retry_after) if err.retry_after else RATE_LIMIT_DEFAULT
             self.update_interval = max(retry, self._interval)
-            raise UpdateFailed(f"Rate limited: {err}") from err
+            return self._stale_or_fail(UpdateFailed(f"Rate limited: {err}"), err)
         except ProviderError as err:
-            if (stale := self._stale_data()) is not None:
-                _LOGGER.debug("%s: keeping the last data after error: %s", self.name, err)
-                return stale
-            raise UpdateFailed(str(err)) from err
+            return self._stale_or_fail(UpdateFailed(str(err)), err)
         self._last_success = dt_util.utcnow()
         self.update_interval = self._interval
         return data
@@ -128,11 +134,33 @@ class AlertsCoordinator(_ProviderCoordinator[tuple[Alert, ...]]):
     ) -> None:
         super().__init__(hass, entry, provider, name=f"{DOMAIN} alerts", interval=ALERTS_INTERVAL)
         self._any_active = any_active
+        self._fetched: datetime | None = None
+        self._attempted: datetime | None = None
+        self._fresh_lock = asyncio.Lock()
+
+    def _fetched_since(self, since: datetime) -> bool:
+        return self._fetched is not None and self._fetched >= since
+
+    async def async_alerts_since(self, since: datetime) -> tuple[Alert, ...]:
+        """Return alerts fetched at or after `since`, fetching once if needed.
+
+        Journeys activating together share one fetch. If that fetch fails,
+        older alerts are not trusted and no alerts are returned.
+        """
+        async with self._fresh_lock:
+            if not self._fetched_since(since) and (
+                self._attempted is None or self._attempted < since
+            ):
+                self._attempted = dt_util.utcnow()
+                await self.async_refresh()
+        return (self.data or ()) if self._fetched_since(since) else ()
 
     async def _async_fetch(self) -> tuple[Alert, ...]:
         if not self._any_active():
             return self.data if self.data is not None else ()
-        return tuple(await self.provider.async_alerts())
+        alerts = tuple(await self.provider.async_alerts())
+        self._fetched = dt_util.utcnow()
+        return alerts
 
 
 class JourneyCoordinator(_ProviderCoordinator[JourneySnapshot]):
@@ -179,6 +207,8 @@ class JourneyCoordinator(_ProviderCoordinator[JourneySnapshot]):
         return self._is_active(dt_util.now())
 
     def _stale_data(self) -> JourneySnapshot | None:
+        if self.data is None or not self.data.active:
+            return None  # errors happen only when active; never hold an inactive snapshot
         if self._last_success is None or dt_util.utcnow() - self._last_success > STALE_AFTER:
             return None
         return self.data
@@ -220,8 +250,11 @@ class JourneyCoordinator(_ProviderCoordinator[JourneySnapshot]):
             options=options,
         )
         window_start, window_end = window_bounds(cfg.window, now.date(), now.tzinfo)
+        # Alerts kept from an earlier window may be long withdrawn: use only
+        # alerts fetched since this journey became active today.
+        alerts = await self._alerts.async_alerts_since(window_start - WINDOW_LEAD)
         counting, info = split_alerts(
-            self._alerts.data or (),
+            alerts,
             line_ids=line_ids,
             stop_ids=stop_ids,
             window_start=window_start,
@@ -257,12 +290,22 @@ class JourneyCoordinator(_ProviderCoordinator[JourneySnapshot]):
     async def _async_usual(self, when: datetime, now: datetime, walk: int) -> TripOption | None:
         """The timetabled option, to measure a disruption's impact; cached."""
         utcnow = dt_util.utcnow()
-        if self._usual is not None and utcnow - self._usual[0] < USUAL_OPTION_TTL:
-            return self._usual[1]
+        if self._usual is not None:
+            fetched, cached = self._usual
+            departure = cached.departure if cached else None
+            if utcnow - fetched < USUAL_OPTION_TTL and (departure is None or departure >= when):
+                return cached
         cfg = self.config
-        raw = await self.provider.async_plan(
-            cfg.origin.id, cfg.destination.id, when=when, realtime=False
-        )
+        try:
+            raw = await self.provider.async_plan(
+                cfg.origin.id, cfg.destination.id, when=when, realtime=False
+            )
+        except ProviderAuthError:
+            raise
+        except ProviderError as err:
+            # Impact is a nicety: keep the realtime plan, impact unknown.
+            _LOGGER.debug("%s: timetabled plan failed: %s", self.name, err)
+            return None
         options, _ = catchable_options(
             raw, now=now, walk_minutes=walk, allowed_lines=cfg.allowed_lines
         )

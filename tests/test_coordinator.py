@@ -1,5 +1,6 @@
 """Coordinators, quota gating and the daily product re-check."""
 
+import asyncio
 from datetime import timedelta
 from types import MappingProxyType
 
@@ -254,10 +255,28 @@ async def test_transient_failure_keeps_last_snapshot(hass, fake_provider, freeze
     assert coord.last_update_success and coord.data is not snapshot
 
 
+async def test_failure_on_activation_does_not_hold_inactive_snapshot(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T06:44:00+11:00")
+    coord = await setup_journey(hass, fake_provider)
+    assert coord.data.status is Status.INACTIVE
+    fake_provider.raise_on["async_plan"] = ProviderConnectionError("down")
+    freezer.move_to("2026-12-09T06:46:00+11:00")
+    await coord.async_refresh()
+    assert not coord.last_update_success
+
+
 async def test_rate_limit_backs_off(hass, fake_provider, freezer):
     freezer.move_to("2026-12-09T08:00:00+11:00")
     coord = await setup_journey(hass, fake_provider)
+    snapshot = coord.data
     fake_provider.raise_on["async_plan"] = ProviderRateLimitError("slow down", retry_after=120)
+    freezer.move_to("2026-12-09T08:02:00+11:00")
+    await coord.async_refresh()
+    assert coord.update_interval == timedelta(seconds=120)
+    # Within the stale grace the last snapshot stays available.
+    assert coord.last_update_success and coord.data is snapshot
+
+    freezer.move_to("2026-12-09T08:06:00+11:00")
     await coord.async_refresh()
     assert coord.update_interval == timedelta(seconds=120)
     assert not coord.last_update_success
@@ -352,3 +371,148 @@ async def test_unload_stops_capability_recheck(hass, fake_provider, freezer):
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(_calls(fake_provider, "async_capabilities")) == before
+
+
+async def test_first_active_snapshot_refetches_alerts_from_earlier_window(
+    hass, fake_provider, freezer
+):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(16, 40), T(17, 0), dep_est=T(16, 40))]
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    evening = {"window_start": "16:30:00", "window_end": "19:00:00"}
+    back = JOURNEY_DATA | evening | {"name": "Work to home", "direction": "return"}
+    gym = JOURNEY_DATA | evening | {"name": "Work to gym", "direction": "return"}
+    entry = await setup_entry(
+        hass, [journey_subentry(), journey_subentry(back), journey_subentry(gym)]
+    )
+    coords = {c.config.name: c for c in entry.runtime_data.journeys.values()}
+    assert coords["Home to work"].data.status is Status.DISRUPTED
+    assert len(_calls(fake_provider, "async_alerts")) == 1
+
+    # The incident is withdrawn by the afternoon.
+    usual_calls = len(_calls(fake_provider, "async_plan", realtime=False))
+    fake_provider.alerts = []
+    original = fake_provider.async_alerts
+
+    async def slow_alerts():
+        await asyncio.sleep(0)  # let the other journey run meanwhile
+        return await original()
+
+    fake_provider.async_alerts = slow_alerts
+    freezer.move_to("2026-12-09T16:20:00+11:00")
+    await asyncio.gather(
+        coords["Work to home"].async_refresh(), coords["Work to gym"].async_refresh()
+    )
+    assert len(_calls(fake_provider, "async_alerts")) == 2
+    for name in ("Work to home", "Work to gym"):
+        assert coords[name].data.status is Status.ON_TIME
+        assert coords[name].data.alerts == ()
+    # No timetabled plan for an impact: nothing counts.
+    assert len(_calls(fake_provider, "async_plan", realtime=False)) == usual_calls
+
+    # Fetched since activation: later refreshes reuse the alerts coordinator's data.
+    freezer.tick(timedelta(seconds=60))
+    await coords["Work to home"].async_refresh()
+    assert len(_calls(fake_provider, "async_alerts")) == 2
+
+
+async def test_journeys_activating_together_share_one_alerts_fetch(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T16:20:00+11:00")
+    fake_provider.options = [bus(T(16, 40), T(17, 0), dep_est=T(16, 40))]
+    evening = {"window_start": "16:30:00", "window_end": "19:00:00"}
+    first = JOURNEY_DATA | evening | {"name": "Work to home"}
+    second = JOURNEY_DATA | evening | {"name": "Work to gym"}
+    entry = await setup_entry(hass, [journey_subentry(first), journey_subentry(second)])
+    coords = list(entry.runtime_data.journeys.values())
+    alerts_calls = len(_calls(fake_provider, "async_alerts"))
+
+    # The next day, both activate at once; a new incident is current.
+    incident = make_alert("a2", line_ids=("nsw:74440",))
+    fake_provider.alerts = [incident]
+    day = timedelta(days=1)
+    fake_provider.options = [bus(T(16, 40) + day, T(17, 0) + day, dep_est=T(16, 40) + day)]
+    original = fake_provider.async_alerts
+
+    async def slow_alerts():
+        await asyncio.sleep(0)  # let the other journey run meanwhile
+        return await original()
+
+    fake_provider.async_alerts = slow_alerts
+    freezer.move_to("2026-12-10T16:20:00+11:00")
+    await asyncio.gather(*(c.async_refresh() for c in coords))
+    assert len(_calls(fake_provider, "async_alerts")) == alerts_calls + 1
+    for coord in coords:
+        assert coord.data.alerts == (incident,)
+        assert coord.data.status is Status.DISRUPTED
+
+
+async def test_failed_alerts_fetch_on_activation_ignores_old_alerts(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(16, 40), T(17, 0), dep_est=T(16, 40))]
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    back = JOURNEY_DATA | {"window_start": "16:30:00", "window_end": "19:00:00"}
+    entry = await setup_entry(hass, [journey_subentry(), journey_subentry(back)])
+    (_, coord) = entry.runtime_data.journeys.values()
+    fake_provider.raise_on["async_alerts"] = ProviderConnectionError("down")
+    freezer.move_to("2026-12-09T16:20:00+11:00")
+    await coord.async_refresh()
+    assert coord.last_update_success and coord.data.status is Status.ON_TIME
+    # One attempt per activation; the alerts coordinator's own poll retries.
+    await coord.async_refresh()
+    assert len(_calls(fake_provider, "async_alerts")) == 2
+
+
+def _failing_usual(provider, exc):
+    original = provider.async_plan
+
+    async def plan(*args, realtime=True, **kwargs):
+        if not realtime:
+            provider.calls.append(("async_plan", args, kwargs | {"realtime": False}))
+            raise exc
+        return await original(*args, realtime=realtime, **kwargs)
+
+    provider.async_plan = plan
+
+
+async def test_failed_usual_option_keeps_realtime_plan(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 20), T(8, 50))]
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    _failing_usual(fake_provider, ProviderConnectionError("down"))
+    coord = await setup_journey(hass, fake_provider)
+    assert coord.last_update_success
+    assert coord.data.status is Status.DISRUPTED
+    assert coord.data.leave_by == T(8, 15) and coord.data.impact_minutes is None
+    # A failure is not cached: the next refresh tries again.
+    await coord.async_refresh()
+    assert len(_calls(fake_provider, "async_plan", realtime=False)) == 2
+
+
+async def test_auth_failure_on_usual_option_starts_reauth(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 20), T(8, 50))]
+    coord = await setup_journey(hass, fake_provider)
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    await coord.config_entry.runtime_data.alerts.async_refresh()
+    _failing_usual(fake_provider, ProviderAuthError("rejected"))
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert not coord.last_update_success
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert any(f["context"]["source"] == SOURCE_REAUTH for f in flows)
+
+
+async def test_usual_option_refetched_once_departed(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 20), T(8, 50))]
+    fake_provider.usual_options = [bus(T(8, 6), T(8, 30)), bus(T(8, 20), T(8, 40))]
+    fake_provider.alerts = [make_alert(line_ids=("nsw:74440",))]
+    coord = await setup_journey(hass, fake_provider)
+    assert len(_calls(fake_provider, "async_plan", realtime=False)) == 1
+    assert coord.data.impact_minutes == 20  # usual is the 08:06, arriving 08:30
+
+    # 08:02 + 5 min walk: the cached 08:06 can no longer be caught.
+    freezer.move_to("2026-12-09T08:02:00+11:00")
+    await coord.async_refresh()
+    assert len(_calls(fake_provider, "async_plan", realtime=False)) == 2
+    assert coord.data.impact_minutes == 10  # usual is now the 08:20, arriving 08:40
