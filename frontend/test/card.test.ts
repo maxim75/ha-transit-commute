@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/card";
 import { TransitCommuteCard } from "../src/card";
 
@@ -30,5 +30,109 @@ describe("transit-commute-card", () => {
       return c.getCardSize();
     });
     expect(sizes).toEqual([3, 4, 4, 6]);
+  });
+});
+
+describe("card data states", () => {
+  const journey = (name: string, over: Record<string, unknown> = {}) => ({
+    type: "journey", name, active: true, next_active: null, status: "on_time",
+    delay_minutes: null, options: [], alerts: [], capabilities: [], ...over,
+  });
+  const flush = async (el: TransitCommuteCard) => {
+    await vi.advanceTimersByTimeAsync(0);
+    await el.updateComplete;
+  };
+  const text = (el: TransitCommuteCard) => el.shadowRoot!.textContent ?? "";
+  const mk = (callWS: any, config: any = { layout: "leave_by", journeys: ["a"] }) => {
+    const el = card();
+    el.setConfig(config);
+    el.hass = { callWS, locale: { language: "en", time_format: "24", time_zone: "server" }, config: { time_zone: "Australia/Sydney" } };
+    document.body.appendChild(el);
+    return el;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  });
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+  });
+
+  it("shows loading then data", async () => {
+    let res!: (v: unknown) => void;
+    const el = mk(vi.fn(() => new Promise((r) => (res = r))));
+    await el.updateComplete;
+    expect(text(el)).toContain("Loading…");
+    res(journey("Home to Work"));
+    await flush(el);
+    expect(text(el)).toContain("Home to Work");
+    expect(text(el)).toContain("On time");
+    expect(text(el)).toContain("Data: Transport for NSW, CC BY 4.0");
+    expect(text(el)).not.toContain("Loading…");
+  });
+
+  it("shows removed message on not_found", async () => {
+    const el = mk(vi.fn().mockRejectedValue({ code: "not_found" }));
+    await flush(el);
+    expect(text(el)).toContain("This journey or stop board was removed. Edit the card to choose another.");
+  });
+
+  it("one removed journey of two does not show the removed message", async () => {
+    const callWS = vi.fn(async (m: any) => {
+      if (m.subentry_id === "a") throw { code: "not_found" };
+      return journey("Return");
+    });
+    const el = mk(callWS, { layout: "leave_by", journeys: ["a", "b"] });
+    await flush(el);
+    expect(text(el)).toContain("Return");
+    expect(text(el)).not.toContain("was removed");
+  });
+
+  it("keeps last data and recovers after errors", async () => {
+    const callWS = vi.fn()
+      .mockResolvedValueOnce(journey("Home to Work"))
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue(journey("Home to Work"));
+    const el = mk(callWS);
+    await flush(el);
+    expect(text(el)).not.toContain("Connection lost");
+    await vi.advanceTimersByTimeAsync(20000);
+    await el.updateComplete;
+    expect(text(el)).toContain("Connection lost");
+    expect(text(el)).toContain("Home to Work");
+    await vi.advanceTimersByTimeAsync(20000);
+    await el.updateComplete;
+    expect(text(el)).not.toContain("Connection lost");
+    expect(text(el)).toContain("Home to Work");
+  });
+
+  it("shows cannot reach with no data and keeps polling", async () => {
+    const callWS = vi.fn().mockRejectedValue(new Error("down"));
+    const el = mk(callWS);
+    await flush(el);
+    expect(text(el)).toContain("Can't reach Transit Commute");
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls board every 30s and stops when disconnected", async () => {
+    const callWS = vi.fn().mockResolvedValue({ type: "board", name: "Central", stop: {}, departures: [], capabilities: [] });
+    const el = mk(callWS, { layout: "board", board: "b" });
+    await flush(el);
+    expect(text(el)).toContain("Central");
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+    el.remove();
+    await vi.advanceTimersByTimeAsync(90000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("now ticks every 15s", async () => {
+    const el = mk(vi.fn().mockResolvedValue(journey("J")));
+    await flush(el);
+    const before = (el as any)._now.getTime();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect((el as any)._now.getTime() - before).toBeGreaterThanOrEqual(15000);
   });
 });

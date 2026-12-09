@@ -1,4 +1,5 @@
 export const STRINGS = {
+  title: "Transit Commute",
   loading: "Loading…",
   attribution: "Data: Transport for NSW, CC BY 4.0",
   chooseJourney: "Choose a journey",

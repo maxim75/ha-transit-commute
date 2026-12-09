@@ -23,4 +23,20 @@ export const cardStyles = css`
     font-size: 11px;
     margin-top: 12px;
   }
+  .title {
+    font-weight: 500;
+    font-size: 16px;
+  }
+  .message {
+    color: var(--secondary-text-color);
+    margin-top: 8px;
+  }
+  .chip {
+    display: inline-block;
+    color: #fff;
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 12px;
+    margin: 4px 4px 4px 0;
+  }
 `;
