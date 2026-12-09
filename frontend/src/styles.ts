@@ -128,6 +128,20 @@ export const cardStyles = css`
     margin-top: 6px;
     font-size: 13px;
   }
+  .map-tap,
+  .journey-tap {
+    cursor: pointer;
+    outline-offset: 2px;
+  }
+  svg.route {
+    display: block;
+    margin-top: 8px;
+  }
+  .gps-chip {
+    display: inline-block;
+    font-size: 12px;
+    margin-top: 4px;
+  }
   .struck {
     text-decoration: line-through;
   }

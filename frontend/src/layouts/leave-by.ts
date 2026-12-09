@@ -12,6 +12,14 @@ export function renderLiveMark(isRealtime: boolean): TemplateResult {
     : html`<span class="scheduled">${STRINGS.scheduled}</span>`;
 }
 
+export function renderHeader(d: JourneyDetails): TemplateResult {
+  const chip = statusChip(d.status, d.delay_minutes);
+  return html`<div class="header">
+    <span class="title">${d.name}</span>
+    <span class="chip" style="background:${chip.color}">${chip.label}</span>
+  </div>`;
+}
+
 export function isOptionCancelled(option: Option | null | undefined): boolean {
   return (option?.legs ?? []).some((l) => l && l.mode !== "walk" && l.is_cancelled === true);
 }
@@ -119,11 +127,7 @@ export function renderLeaveBy(
   now: Date,
   hass: HomeAssistant,
 ): TemplateResult {
-  const chip = statusChip(d.status, d.delay_minutes);
-  const header = html`<div class="header">
-    <span class="title">${d.name}</span>
-    <span class="chip" style="background:${chip.color}">${chip.label}</span>
-  </div>`;
+  const header = renderHeader(d);
   const options = (d.options ?? []).filter(Boolean);
   if (d.active === false || options.length === 0) {
     return html`${header}${renderNoOptions(d, now, hass)}`;

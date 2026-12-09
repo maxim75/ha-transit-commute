@@ -4,6 +4,7 @@ import { property, state } from "lit/decorators.js";
 import { renderBoard } from "./layouts/board";
 import { renderJourney } from "./layouts/journey";
 import { renderLeaveBy } from "./layouts/leave-by";
+import { renderMap } from "./layouts/map";
 import { pickJourney } from "./pick";
 import { DetailsPoller } from "./poller";
 import { STRINGS } from "./strings";
@@ -42,6 +43,7 @@ export class TransitCommuteCard extends LitElement {
   @state() private _config?: CardConfig;
   @state() private _subs: Record<string, SubState> = {};
   @state() private _now = new Date();
+  @state() private _showJourney = false;
 
   private _pollers = new Map<string, DetailsPoller<Details>>();
   private _tickTimer?: ReturnType<typeof setInterval>;
@@ -132,6 +134,7 @@ export class TransitCommuteCard extends LitElement {
     }
     this._config = { ...config, layout };
     this._subs = {};
+    this._showJourney = false;
     if (this.isConnected) this._startPolling();
   }
 
@@ -165,10 +168,33 @@ export class TransitCommuteCard extends LitElement {
     return document.createElement("transit-commute-card-editor");
   }
 
+  private _toggleMap = (): void => {
+    this._showJourney = !this._showJourney;
+  };
+
+  private _onTapKey = (e: KeyboardEvent): void => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      this._toggleMap();
+    }
+  };
+
+  private _tappable(cls: string, label: string, body: TemplateResult): TemplateResult {
+    return html`<div class=${cls} role="button" tabindex="0" aria-label=${label}
+      @click=${this._toggleMap} @keydown=${this._onTapKey}>${body}</div>`;
+  }
+
   private _renderJourney(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {
-    return this._config?.layout === "journey"
-      ? renderJourney(d, now, hass)
-      : renderLeaveBy(d, now, hass);
+    switch (this._config?.layout) {
+      case "journey":
+        return renderJourney(d, now, hass);
+      case "map":
+        return this._showJourney
+          ? this._tappable("journey-tap", STRINGS.showMap, renderJourney(d, now, hass))
+          : this._tappable("map-tap", STRINGS.showJourney, renderMap(d, now, hass));
+      default:
+        return renderLeaveBy(d, now, hass);
+    }
   }
 
   private _renderBoard(d: BoardDetails, now: Date, hass: HomeAssistant): TemplateResult {

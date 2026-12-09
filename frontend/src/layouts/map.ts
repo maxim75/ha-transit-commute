@@ -1,0 +1,178 @@
+import { html, nothing, svg } from "lit";
+import type { SVGTemplateResult, TemplateResult } from "lit";
+import { makeProjector, nearestIndex, splitRoute } from "../geometry";
+import type { LatLon, Range, XY } from "../geometry";
+import { COLORS } from "../labels";
+import { STRINGS } from "../strings";
+import { ageSeconds, formatClock, minutesUntil } from "../time";
+import type { HomeAssistant, JourneyDetails, Tracking, Vehicle } from "../types";
+import { renderHeader, renderInactive, renderNoOptions } from "./leave-by";
+
+const W = 320;
+const H = 180;
+const PAD = 16;
+const DASH = "5 4";
+const GREY_AFTER_S = 60;
+const STALE_AFTER_S = 180;
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+function answerText(d: JourneyDetails, now: Date, hass: HomeAssistant): string | null {
+  const t = d.tracking;
+  if (t?.boarded) {
+    return t.arrival
+      ? `${STRINGS.onBoard} · ${STRINGS.arrive} ${formatClock(t.arrival, hass)}`
+      : STRINGS.onBoard;
+  }
+  const first = (d.options ?? []).find((o) => o?.departure);
+  const dep = t?.departure ?? first?.departure ?? null;
+  if (!dep) return null;
+  const stops = t && isNum(t.stops_away) ? ` · ${t.stops_away} ${STRINGS.stopsAway}` : "";
+  return `${minutesUntil(dep, now)} min${stops}`;
+}
+
+function renderAnswer(
+  d: JourneyDetails,
+  now: Date,
+  hass: HomeAssistant,
+): TemplateResult {
+  const text = answerText(d, now, hass);
+  return text
+    ? html`<div class="answer leave-main">${text}</div>`
+    : renderNoOptions(d, now, hass);
+}
+
+const note = (text: string) => html`<div class="message map-note">${text}</div>`;
+
+function polyline(
+  pts: XY[],
+  range: Range,
+  cls: string,
+  color: string,
+  width: number,
+  dashed: boolean,
+  opacity?: number,
+): SVGTemplateResult | typeof nothing {
+  if (!range) return nothing;
+  const part = pts.slice(range[0], range[1] + 1);
+  if (part.length < 2) return nothing;
+  return svg`<polyline class=${cls} points=${part.map((p) => p.join(",")).join(" ")}
+    fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round"
+    stroke-linejoin="round" stroke-dasharray=${dashed ? DASH : nothing}
+    opacity=${opacity ?? nothing}></polyline>`;
+}
+
+function gpsChip(
+  v: Vehicle,
+  now: Date,
+  hass: HomeAssistant,
+): { chip: TemplateResult | typeof nothing; stale: boolean } {
+  if (!v.updated) return { chip: nothing, stale: false };
+  const age = ageSeconds(v.updated, now);
+  if (age >= STALE_AFTER_S) {
+    return {
+      chip: html`<span class="gps-chip" style="color:${COLORS.red}">${STRINGS.lastSeen} ${formatClock(v.updated, hass)}</span>`,
+      stale: true,
+    };
+  }
+  if (age >= GREY_AFTER_S) {
+    return {
+      chip: html`<span class="gps-chip" style="color:${COLORS.grey}">${STRINGS.gps} ${Math.floor(age / 60)} ${STRINGS.minAgo}</span>`,
+      stale: false,
+    };
+  }
+  return {
+    chip: html`<span class="gps-chip" style="color:var(--primary-text-color)">${STRINGS.gps} ${age} ${STRINGS.secAgo}</span>`,
+    stale: false,
+  };
+}
+
+function renderBus(
+  [x, y]: XY,
+  bearing: number | null,
+  stale: boolean,
+): SVGTemplateResult {
+  const arrow = isNum(bearing)
+    ? svg`<polygon class="bus-arrow" points="${x},${y - 11} ${x - 3.5},${y - 6} ${x + 3.5},${y - 6}"
+        fill=${COLORS.red} transform="rotate(${bearing} ${x} ${y})"></polygon>`
+    : nothing;
+  const dot = stale
+    ? svg`<circle class="bus hollow" cx=${x} cy=${y} r="5" fill="none" stroke=${COLORS.red} stroke-width="2"></circle>`
+    : svg`<circle class="bus" cx=${x} cy=${y} r="5" fill=${COLORS.red}></circle>`;
+  return svg`${arrow}${dot}`;
+}
+
+function labelX(x: number): number {
+  return Math.min(W - 30, Math.max(30, x));
+}
+
+export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {
+  const header = renderHeader(d);
+  if (d.active === false) return html`${header}${renderInactive(d, now, hass)}`;
+  const answer = renderAnswer(d, now, hass);
+  if (!(d.capabilities ?? []).includes("vehicle_positions")) {
+    return html`${header}${answer}${note(STRINGS.liveUnavailable)}`;
+  }
+  const g = d.geometry;
+  const points: LatLon[] = (Array.isArray(g?.points) ? g!.points : []).filter(
+    (p): p is LatLon => Array.isArray(p) && isNum(p[0]) && isNum(p[1]),
+  );
+  if (!g || points.length < 2) {
+    return html`${header}${answer}${note(STRINGS.routeUnavailable)}`;
+  }
+
+  const project = makeProjector(points, W, H, PAD);
+  const pts = points.map(([lat, lon]) => project(lat, lon));
+  const stops = (Array.isArray(g.stops) ? g.stops : []).filter(Boolean);
+  const originIdx = isNum(g.origin_index) ? g.origin_index : -1;
+  const originStop = stops[originIdx];
+  const originPt =
+    originStop && isNum(originStop.latitude) && isNum(originStop.longitude)
+      ? nearestIndex(points, [originStop.latitude, originStop.longitude])
+      : 0;
+
+  const t: Tracking | null = d.tracking ?? null;
+  const v = t?.vehicle && isNum(t.vehicle.latitude) && isNum(t.vehicle.longitude) ? t.vehicle : null;
+  const vehicleIdx = v ? nearestIndex(points, [v.latitude, v.longitude]) : null;
+  const split = splitRoute(points, vehicleIdx, originPt);
+  const dashed = !!g.approximate;
+
+  const stopMarks = stops.map((s, i) => {
+    if (!isNum(s.latitude) || !isNum(s.longitude)) return nothing;
+    const [x, y] = project(s.latitude, s.longitude);
+    return i === originIdx
+      ? svg`<rect class="origin-stop" x=${x - 3.5} y=${y - 3.5} width="7" height="7" fill=${COLORS.orange}></rect>`
+      : svg`<circle class="stop" cx=${x} cy=${y} r="2.5" fill="var(--card-background-color, #fff)" stroke=${COLORS.navy} stroke-width="1.2"></circle>`;
+  });
+  const labelIdx = [...new Set([0, originIdx, stops.length - 1])].filter(
+    (i) => i >= 0 && i < stops.length,
+  );
+  const labels = labelIdx.map((i) => {
+    const s = stops[i];
+    if (!isNum(s.latitude) || !isNum(s.longitude)) return nothing;
+    const [x, y] = project(s.latitude, s.longitude);
+    return svg`<text class="stop-label" x=${labelX(x)} y=${y > 24 ? y - 7 : y + 14}
+      text-anchor="middle" font-size="9" fill="var(--secondary-text-color)" opacity="0.7">${s.name ?? ""}</text>`;
+  });
+  const others = (Array.isArray(t?.others) ? t!.others : [])
+    .filter((o) => o && isNum(o.latitude) && isNum(o.longitude))
+    .map((o) => {
+      const [x, y] = project(o.latitude, o.longitude);
+      return svg`<circle class="other-bus" cx=${x} cy=${y} r="3.5" fill=${COLORS.grey}></circle>`;
+    });
+  const gps = v ? gpsChip(v, now, hass) : { chip: nothing, stale: false };
+  const bus = v ? renderBus(project(v.latitude, v.longitude), v.bearing ?? null, gps.stale) : nothing;
+  const approx = dashed
+    ? svg`<text class="approx-label" x=${W - 4} y=${H - 4} text-anchor="end" font-size="9"
+        fill="var(--secondary-text-color)">${STRINGS.approximate}</text>`
+    : nothing;
+
+  return html`${header}${answer}
+    <svg class="route" viewBox="0 0 320 180" width="100%" role="img" aria-label=${d.name ?? ""}>
+      ${polyline(pts, split.travelled, "travelled", COLORS.navy, 2, dashed, 0.3)}
+      ${polyline(pts, split.rest, "rest", COLORS.navy, 2, dashed)}
+      ${polyline(pts, split.approach, "approach", COLORS.orange, 4, dashed)}
+      ${stopMarks}${labels}${others}${bus}${approx}
+    </svg>
+    ${v ? gps.chip : note(STRINGS.liveFrom)}`;
+}

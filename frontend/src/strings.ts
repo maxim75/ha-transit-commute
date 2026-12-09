@@ -17,6 +17,19 @@ export const STRINGS = {
   noServices: "No services found",
   live: "live",
   noDepartures: "No departures in the next hour",
+  liveUnavailable: "Live position unavailable",
+  routeUnavailable: "Route not available yet",
+  liveFrom: "Live position shows from 30 min before departure",
+  approximate: "approximate",
+  onBoard: "On board",
+  arrive: "arrive",
+  stopsAway: "stops away",
+  gps: "GPS",
+  secAgo: "s ago",
+  minAgo: "min ago",
+  lastSeen: "last seen",
+  showJourney: "Show journey details",
+  showMap: "Show live map",
 } as const;
 
 export const OCCUPANCY: Record<string, string> = {

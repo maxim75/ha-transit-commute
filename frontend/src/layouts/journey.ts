@@ -1,11 +1,12 @@
 import { html, nothing } from "lit";
 import type { TemplateResult } from "lit";
-import { modeColor, occupancyWord, statusChip } from "../labels";
+import { modeColor, occupancyWord } from "../labels";
 import { STRINGS } from "../strings";
 import { COLORS } from "../styles";
 import { formatClock } from "../time";
 import type { HomeAssistant, JourneyDetails, Leg, Option } from "../types";
 import {
+  renderHeader,
   renderLineBadge,
   renderLiveMark,
   renderNoOptions,
@@ -97,11 +98,7 @@ export function renderJourney(
   now: Date,
   hass: HomeAssistant,
 ): TemplateResult {
-  const chip = statusChip(d.status, d.delay_minutes);
-  const header = html`<div class="header">
-    <span class="title">${d.name}</span>
-    <span class="chip" style="background:${chip.color}">${chip.label}</span>
-  </div>`;
+  const header = renderHeader(d);
   const options = (d.options ?? []).filter(Boolean);
   if (d.active === false || options.length === 0) {
     return html`${header}${renderNoOptions(d, now, hass)}`;
