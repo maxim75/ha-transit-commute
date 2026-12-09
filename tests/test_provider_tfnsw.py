@@ -452,6 +452,7 @@ async def test_vehicles_maps_positions(hass):
             ("lightrail/cbdandsoutheast",),
             "lightrail/cbdandsoutheast",
         ),
+        (Mode.LIGHT_RAIL, "LX", ("lightrail/cbdandsoutheast",), "lightrail/cbdandsoutheast"),
         (Mode.LIGHT_RAIL, "L3", ("lightrail/cbdandsoutheast",), "lightrail/cbdandsoutheast"),
         (
             Mode.LIGHT_RAIL,
@@ -490,3 +491,57 @@ def test_feed_and_bundle_table(hass, mode, line, feeds, bundle):
     ref = LineRef(mode, line, "nsw:1")
     assert p.vehicle_feeds(ref) == feeds
     assert p.schedule_bundle(ref) == bundle
+
+
+async def test_read_outlines_missing_zip_path(hass, tmp_path):
+    with pytest.raises(ProviderError, match="Unreadable"):
+        await TfnswProvider(hass, "k", client=MagicMock()).async_read_outlines(
+            tmp_path / "missing.zip", [REF_422]
+        )
+
+
+def _multi_line_zip(tmp_path: Path) -> Path:
+    path = tmp_path / "multi.zip"
+    names = {"RT4": "T4", "RHUN": "HUN", "RF1": "F1", "RL1": "l1", "RX": "X9"}
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "routes.txt",
+            _csv([["route_id", "route_short_name"], *([r, n] for r, n in names.items())]),
+        )
+        zf.writestr(
+            "trips.txt",
+            _csv(
+                [["route_id", "service_id", "trip_id", "shape_id"]]
+                + [[r, "s", f"t{r}", f"S{r}"] for r in names]
+            ),
+        )
+        shapes = [["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"]]
+        shapes += [[f"S{r}", "-33.9", "151.2", "1"] for r in names]
+        shapes += [[f"S{r}", "-33.91", "151.21", "2"] for r in names]
+        zf.writestr("shapes.txt", _csv(shapes))
+        zf.writestr(
+            "stops.txt",
+            _csv([["stop_id", "stop_name", "stop_lat", "stop_lon"], ["A", "A", "-33.9", "151.2"]]),
+        )
+        zf.writestr(
+            "stop_times.txt",
+            _csv([["trip_id", "stop_id", "stop_sequence"]] + [[f"t{r}", "A", "1"] for r in names]),
+        )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("ref", "route"),
+    [
+        (LineRef(Mode.TRAIN, "T4 Eastern Suburbs & Illawarra Line", "nsw:T4"), "RT4"),
+        (LineRef(Mode.TRAIN, "t4 eastern suburbs", "nsw:T4"), "RT4"),
+        (LineRef(Mode.TRAIN, "Hunter Line", "nsw:HUN"), "RHUN"),
+        (LineRef(Mode.FERRY, "F1 Manly", "nsw:F1"), "RF1"),
+        (LineRef(Mode.LIGHT_RAIL, "L1 Dulwich Hill Line", "nsw:L1"), "RL1"),
+    ],
+)
+async def test_read_outlines_short_name_per_mode(hass, tmp_path, ref, route):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    out = await p.async_read_outlines(_multi_line_zip(tmp_path), [ref])
+    assert [o.route_id for o in out] == [route]
+    assert out[0].line_id == ref.line_id

@@ -94,8 +94,8 @@ _LIGHT_RAIL_FEEDS: dict[str, str] = {
     "L4": "lightrail/parramatta",
     "NLR": "lightrail/newcastle",
 }
-_TRAIN_TOKEN = re.compile(r"T\d+")
-_FERRY_TOKEN = re.compile(r"F\d+")
+_TRAIN_TOKEN = re.compile(r"T\d+", re.IGNORECASE)
+_FERRY_TOKEN = re.compile(r"F\d+", re.IGNORECASE)
 
 type _Matcher = Callable[[str], bool]
 
@@ -359,13 +359,16 @@ class TfnswProvider:
     async def async_read_outlines(
         self, zip_path: Path, refs: Collection[LineRef]
     ) -> list[RouteOutline]:
-        """Read the refs' route outlines from a bundle, without the provider lock."""
+        """Read the refs' route outlines from a bundle, without the provider lock.
+
+        Callers pass only refs whose schedule bundle is this zip.
+        """
         matchers = [(ref, _resolve_line(ref)[0]) for ref in refs]
         try:
             return await self._hass.async_add_executor_job(_read_outlines, zip_path, matchers)
         except TripPlannerError as err:
             raise _map_error(err) from err
-        except (zipfile.BadZipFile, KeyError, ValueError) as err:
+        except (zipfile.BadZipFile, KeyError, ValueError, OSError, csv.Error) as err:
             raise ProviderError("Unreadable timetable bundle") from err
 
     async def async_validate(self) -> None:
