@@ -39,6 +39,24 @@ def in_zone(person: State | None, zone: State | None) -> bool:
     return person.state == zone.name
 
 
+def gps_position(person: State | None) -> tuple[float, float] | None:
+    """Return the person's (latitude, longitude) if the fix is valid and accurate."""
+    if person is None:
+        return None
+    attrs = person.attributes
+    try:
+        lat = float(attrs["latitude"])
+        lon = float(attrs["longitude"])
+        acc = float(attrs["gps_accuracy"])
+    except KeyError, TypeError, ValueError:
+        return None
+    if not (isfinite(lat) and isfinite(lon) and isfinite(acc)):
+        return None
+    if abs(lat) > 90 or abs(lon) > 180 or acc >= GPS_ACCURACY_MAX_M:
+        return None
+    return lat, lon
+
+
 def resolve_walk(
     person: State | None,
     start_zone: State | None,
@@ -49,17 +67,10 @@ def resolve_walk(
     fallback = (configured, "configured")
     if person is None or in_zone(person, start_zone):
         return fallback
-    attrs = person.attributes
-    try:
-        lat = float(attrs["latitude"])
-        lon = float(attrs["longitude"])
-        acc = float(attrs["gps_accuracy"])
-    except KeyError, TypeError, ValueError:
+    here = gps_position(person)
+    if here is None:
         return fallback
-    if not (isfinite(lat) and isfinite(lon) and isfinite(acc)):
-        return fallback
-    if abs(lat) > 90 or abs(lon) > 180 or acc >= GPS_ACCURACY_MAX_M:
-        return fallback
+    lat, lon = here
     if origin.latitude is None or origin.longitude is None:
         return fallback
     distance = distance_m(lat, lon, origin.latitude, origin.longitude)
