@@ -34,6 +34,7 @@ ROUTE_MATCH_RADIUS_M = 300
 ORIGIN_MATCH_M = 150
 MAX_ROUTE_VEHICLES = 20
 TIMETABLE_STORE_VERSION = 1
+BUNDLE_PAUSE = timedelta(seconds=2)
 
 # Journey options and thresholds
 MAX_OPTIONS = 3

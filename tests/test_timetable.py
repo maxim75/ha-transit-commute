@@ -1,0 +1,220 @@
+"""Tests for the timetable store."""
+
+from __future__ import annotations
+
+import tempfile
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+import pytest
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.transit_commute import timetable
+from custom_components.transit_commute.const import DOMAIN, TIMETABLE_INTERVAL
+from custom_components.transit_commute.journey_config import JourneyConfig
+from custom_components.transit_commute.models import (
+    BundleVersion,
+    Capability,
+    LineRef,
+    Mode,
+    RouteOutline,
+    StopPoint,
+)
+from custom_components.transit_commute.providers import ProviderError, ProviderTooLargeError
+from custom_components.transit_commute.timetable import TimetableStore
+from tests.helpers import JOURNEY_DATA, FakeProvider
+
+REF = LineRef(Mode.BUS, "422", "nsw:2459")
+OUTLINE = RouteOutline(
+    "R422a",
+    "nsw:2459",
+    shapes={"S1": ((-33.0, 151.0), (-33.1, 151.1))},
+    trip_shapes={"t1": "S1"},
+    shape_stops={"S1": (StopPoint("a", "A", -33.0, 151.0), StopPoint("b", "B", -33.1, 151.1))},
+)
+
+
+def _config() -> JourneyConfig:
+    return JourneyConfig.from_data(
+        {**JOURNEY_DATA, "allowed_lines": [], "journey_lines": [], "line_refs": [REF.to_dict()]}
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_pause():
+    with patch.object(timetable, "BUNDLE_PAUSE", timedelta(0)):
+        yield
+
+
+@pytest.fixture
+def fake():
+    provider = FakeProvider()
+    provider.bundles = {"422": "buses"}
+    provider.outlines = [OUTLINE]
+    return provider
+
+
+@pytest.fixture
+def configs():
+    return [_config()]
+
+
+def make_store(hass, fake, configs, caps=None):
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    return TimetableStore(
+        hass,
+        entry,
+        fake,
+        lambda: list(configs),
+        lambda: frozenset(Capability) if caps is None else caps,
+    )
+
+
+@pytest.fixture
+def store(hass, fake, configs, tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    return make_store(hass, fake, configs)
+
+
+def _fetches(fake):
+    return [c for c in fake.calls if c[0] == "async_fetch_bundle"]
+
+
+async def test_refresh_downloads_and_stores(hass, store, fake):
+    await store.async_refresh()
+    fetches = _fetches(fake)
+    assert store.outline_for_trip("t1")[1] == "S1" and fetches[0][2]["version"] is None
+    assert [o.route_id for o in store.outlines_for("nsw:2459")] == ["R422a"]
+    reads = [c for c in fake.calls if c[0] == "async_read_outlines"]
+    assert reads[0][1][1] == (REF,)
+
+
+async def test_unfound_line_not_retried_until_due(hass, store, fake):
+    fake.outlines = []
+    await store.async_refresh()
+    await store.async_refresh()
+    assert len(_fetches(fake)) == 1
+
+
+async def test_refresh_conditional_after_interval(hass, store, fake, freezer):
+    await store.async_refresh()
+    freezer.tick(TIMETABLE_INTERVAL + timedelta(seconds=1))
+    await store.async_refresh()
+    fetches = _fetches(fake)
+    assert len(fetches) == 2
+    assert fetches[1][2]["version"] == BundleVersion("e1", None)
+
+
+async def test_not_modified_keeps_routes(hass, store, fake, freezer):
+    await store.async_refresh()
+    fake.fetch_result = None
+    freezer.tick(TIMETABLE_INTERVAL + timedelta(seconds=1))
+    assert store.due_bundles(timetable.dt_util.utcnow()) == {"buses": frozenset({REF})}
+    await store.async_refresh()
+    assert store.outline_for_trip("t1") is not None
+    assert store.due_bundles(timetable.dt_util.utcnow()) == {}
+
+
+async def test_failed_download_keeps_routes_and_cleans_temp(hass, store, fake, tmp_path, freezer):
+    await store.async_refresh()
+    fake.fetch_result = ProviderError("boom")
+    freezer.tick(TIMETABLE_INTERVAL + timedelta(seconds=1))
+    await store.async_refresh()
+    assert store.outline_for_trip("t1") is not None
+    assert list(tmp_path.glob("transit_commute_*")) == []
+
+
+async def test_raise_on_fetch_cleans_temp(hass, store, fake, tmp_path):
+    fake.raise_on["async_fetch_bundle"] = OSError("disk")
+    await store.async_refresh()
+    assert store.outline_for_trip("t1") is None
+    assert list(tmp_path.glob("transit_commute_*")) == []
+
+
+async def test_too_large_raises_disk_issue(hass, store, fake, freezer):
+    fake.fetch_result = ProviderTooLargeError("big")
+    await store.async_refresh()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "timetable_disk_space_e1")
+    assert issue is not None
+    assert issue.translation_key == "timetable_disk_space"
+    assert issue.translation_placeholders == {"bundle": "buses"}
+    fake.fetch_result = BundleVersion("e1", None)
+    await store.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "timetable_disk_space_e1") is None
+
+
+async def test_max_bytes_is_half_free_disk(hass, store, fake):
+    with patch("custom_components.transit_commute.timetable._free_bytes", return_value=1000):
+        await store.async_refresh()
+    assert _fetches(fake)[0][2]["max_bytes"] == 500
+
+
+async def test_no_route_shapes_capability_no_download(hass, fake, configs):
+    store = make_store(hass, fake, configs, caps=frozenset())
+    await store.async_refresh()
+    assert _fetches(fake) == []
+
+
+async def test_prune_drops_removed_journey_routes(hass, hass_storage, store, configs):
+    await store.async_refresh()
+    configs.clear()
+    await store.async_prune()
+    assert store.outlines_for("nsw:2459") == []
+    saved = hass_storage["transit_commute.e1.routes"]["data"]
+    assert saved["routes"] == {} and saved["bundles"] == {}
+
+
+async def test_force_ignores_version(hass, store, fake):
+    await store.async_refresh()
+    await store.async_refresh(force=True)
+    fetches = _fetches(fake)
+    assert len(fetches) == 2 and fetches[1][2]["version"] is None
+
+
+async def test_new_line_fetches_unconditionally(hass, store, fake, configs):
+    await store.async_refresh()
+    new = LineRef(Mode.BUS, "440", "nsw:74440")
+    fake.bundles["440"] = "buses"
+    configs.append(
+        JourneyConfig.from_data(
+            {**JOURNEY_DATA, "allowed_lines": [], "journey_lines": [], "line_refs": [new.to_dict()]}
+        )
+    )
+    await store.async_refresh()
+    fetches = _fetches(fake)
+    assert len(fetches) == 2 and fetches[1][2]["version"] is None
+
+
+async def test_pause_between_bundles_not_before_first(hass, store, fake, configs):
+    other = LineRef(Mode.FERRY, "F1", "nsw:F1")
+    fake.bundles["F1"] = "ferries"
+    configs.append(
+        JourneyConfig.from_data(
+            {
+                **JOURNEY_DATA,
+                "allowed_lines": [],
+                "journey_lines": [],
+                "line_refs": [other.to_dict()],
+            }
+        )
+    )
+    with patch("custom_components.transit_commute.timetable.asyncio.sleep") as sleep:
+        await store.async_refresh()
+    assert sleep.await_count == 1
+
+
+async def test_store_survives_reload(hass, hass_storage, store, fake, configs):
+    await store.async_refresh()
+    again = make_store(hass, fake, configs)
+    await again.async_load()
+    assert again.outline_for_trip("t1")[1] == "S1"
+    assert again.due_bundles(timetable.dt_util.utcnow()) == {}
+    assert again.outlines_for("nsw:2459")[0].shape_stops["S1"][0].name == "A"
+
+
+async def test_remove_deletes_storage(hass, hass_storage, store):
+    await store.async_refresh()
+    assert "transit_commute.e1.routes" in hass_storage
+    await store.async_remove()
+    assert "transit_commute.e1.routes" not in hass_storage

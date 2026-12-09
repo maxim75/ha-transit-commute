@@ -242,6 +242,10 @@
     "missing_route_shapes": {
       "title": "Route outlines unavailable",
       "description": "Your Transport for NSW API key does not include the timetables product, so route outlines are not drawn on the map. Add the product to your application on the Open Data Hub; this notice clears within a day of the key gaining access."
+    },
+    "timetable_disk_space": {
+      "title": "Not enough disk space for timetables",
+      "description": "The timetable bundle \"{bundle}\" is too large to download into the free disk space, so route outlines may be missing or out of date. Free up disk space; the download is retried automatically and this notice clears after the next successful refresh."
     }
   },
   "exceptions": {
