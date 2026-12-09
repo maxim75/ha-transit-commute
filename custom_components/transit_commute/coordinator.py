@@ -97,11 +97,16 @@ class _ProviderCoordinator[DataT](DataUpdateCoordinator[DataT]):
         self.provider = provider
         self._interval = interval
         self._last_success: datetime | None = None
+        self._backoff_until: datetime | None = None
 
     @property
     def last_success(self) -> datetime | None:
         """When the last update succeeded."""
         return self._last_success
+
+    def backing_off(self) -> bool:
+        """Whether the provider asked us to wait, and that wait has not ended."""
+        return self._backoff_until is not None and dt_util.utcnow() < self._backoff_until
 
     async def _async_fetch(self) -> DataT:
         """Return fresh data; provider errors propagate."""
@@ -126,10 +131,12 @@ class _ProviderCoordinator[DataT](DataUpdateCoordinator[DataT]):
         except ProviderRateLimitError as err:
             retry = timedelta(seconds=err.retry_after) if err.retry_after else RATE_LIMIT_DEFAULT
             self.update_interval = max(retry, self._interval)
+            self._backoff_until = dt_util.utcnow() + retry
             return self._stale_or_fail(UpdateFailed(f"Rate limited: {err}"), err)
         except ProviderError as err:
             return self._stale_or_fail(UpdateFailed(str(err)), err)
         self._last_success = dt_util.utcnow()
+        self._backoff_until = None
         self.update_interval = self._interval
         return data
 

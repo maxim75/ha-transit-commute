@@ -54,7 +54,8 @@ async def websocket_details(
         if (board := data.boards.get(subentry_id)) is not None:
             board.mark_watched()
             fetched = board.fetched_at
-            if fetched is None or dt_util.utcnow() - fetched >= BOARD_INTERVAL:
+            stale = fetched is None or dt_util.utcnow() - fetched >= BOARD_INTERVAL
+            if stale and not board.backing_off():  # never break a rate-limit backoff
                 await board.async_request_refresh()
             connection.send_result(msg["id"], board_details(board, data.capabilities))
             return
@@ -66,7 +67,11 @@ async def websocket_details(
 def websocket_list(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
 ) -> None:
-    """List the journeys and stop boards of loaded entries, for the card editor."""
+    """List the journeys and stop boards of loaded entries, for the card editor.
+
+    Each item matches `ListItem` in frontend/src/types.ts; tests/test_websocket.py
+    (test_list_contract_matches_card) keeps the two in step.
+    """
     items: list[dict[str, Any]] = []
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is not ConfigEntryState.LOADED:
@@ -82,7 +87,7 @@ def websocket_list(
                     {
                         "subentry_id": sid,
                         "type": "journey",
-                        "name": sub.title,
+                        "title": sub.title,
                         "direction": config.direction,
                         "pair_id": config.pair_id,
                     }
@@ -91,11 +96,11 @@ def websocket_list(
                 items.append(
                     {
                         "subentry_id": sid,
-                        "type": "stop_board",
-                        "name": sub.title,
+                        "type": "board",
+                        "title": sub.title,
                         "direction": None,
                         "pair_id": None,
                     }
                 )
-    items.sort(key=lambda item: item["name"].casefold())
+    items.sort(key=lambda item: item["title"].casefold())
     connection.send_result(msg["id"], {"items": items})

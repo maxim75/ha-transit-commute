@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +13,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.transit_commute.const import DOMAIN
 from custom_components.transit_commute.models import Capability
-from custom_components.transit_commute.providers import ProviderConnectionError
+from custom_components.transit_commute.providers import (
+    ProviderConnectionError,
+    ProviderRateLimitError,
+)
 from tests.helpers import (
     BOARD_DATA,
     JOURNEY_DATA,
@@ -224,15 +229,15 @@ async def test_list_items(hass, hass_ws_client, fake_provider):
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "transit_commute/list"})
     items = (await client.receive_json())["result"]["items"]
-    assert [i["name"] for i in items] == ["Home to work", "Railway Square", "work to home"]
+    assert [i["title"] for i in items] == ["Home to work", "Railway Square", "work to home"]
     assert items[0] == {
         "subentry_id": ids["Home to work"],
         "type": "journey",
-        "name": "Home to work",
+        "title": "Home to work",
         "direction": "outbound",
         "pair_id": "p1",
     }
-    assert items[1]["type"] == "stop_board"
+    assert items[1]["type"] == "board"
     assert items[1]["direction"] is None and items[1]["pair_id"] is None
     assert items[2]["direction"] == "return" and items[2]["pair_id"] == "p1"
 
@@ -258,4 +263,101 @@ async def test_list_spans_entries(hass, hass_ws_client, fake_provider):
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "transit_commute/list"})
     items = (await client.receive_json())["result"]["items"]
-    assert [i["name"] for i in items] == ["alpha", "Zed"]
+    assert [i["title"] for i in items] == ["alpha", "Zed"]
+
+
+TYPES_TS = Path(__file__).parent.parent / "frontend" / "src" / "types.ts"
+
+
+def ts_fields(interface: str) -> set[str]:
+    """The field names a TypeScript interface in frontend/src/types.ts declares."""
+    body = re.search(rf"interface {interface} {{\n(.*?)\n}}", TYPES_TS.read_text(), re.S)
+    assert body, f"interface {interface} not found in {TYPES_TS}"
+    return set(re.findall(r"^  (\w+)\??:", body.group(1), re.M))
+
+
+async def test_list_contract_matches_card(hass, hass_ws_client, fake_provider):
+    """The list items are exactly what the card's `ListItem` declares."""
+    await setup_entry(hass, [journey_subentry(), board_subentry()])
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "transit_commute/list"})
+    items = (await client.receive_json())["result"]["items"]
+    keys = {"subentry_id", "type", "title", "direction", "pair_id"}
+    assert ts_fields("ListItem") == keys
+    assert len(items) == 2
+    for item in items:
+        assert set(item) == keys
+    assert {i["type"] for i in items} == {"journey", "board"}
+
+
+async def test_details_contract_matches_card(hass, hass_ws_client, fake_provider):
+    """Journey and board details carry exactly the top-level keys the card declares."""
+    entry = await setup_entry(hass, [journey_subentry(), board_subentry()])
+    (journey_id,) = entry.runtime_data.journeys
+    (board_id,) = entry.runtime_data.boards
+    client = await hass_ws_client(hass)
+    journey = await _details(hass, client, journey_id)
+    board = await _details(hass, client, board_id)
+    assert set(journey) == ts_fields("JourneyDetails")
+    assert set(board) == ts_fields("BoardDetails")
+
+
+async def test_details_board_skips_refresh_while_rate_limited(
+    hass, hass_ws_client, fake_provider, freezer
+):
+    client = await hass_ws_client(hass)  # authenticate before the clock moves
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [make_departure(planned=T(12, 5))]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
+
+    def fetches() -> int:
+        return len([c for c in fake_provider.calls if c[0] == "async_departures"])
+
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    assert fetches() == 1
+
+    # The scheduled poll is rate limited for five minutes.
+    fake_provider.raise_on["async_departures"] = ProviderRateLimitError("slow", retry_after=300)
+    freezer.tick(timedelta(seconds=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert fetches() == 2
+    fake_provider.raise_on.clear()
+
+    # The held departures are old, but the card must not break the backoff.
+    freezer.tick(timedelta(seconds=30))
+    await client.send_json_auto_id(request)
+    assert (await client.receive_json())["success"] is True
+    assert fetches() == 2
+
+    # Once the backoff ends, an on-demand refresh is allowed again.
+    freezer.tick(timedelta(seconds=280))
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    assert fetches() == 3
+
+
+async def test_details_board_skips_refresh_with_default_retry(
+    hass, hass_ws_client, fake_provider, freezer
+):
+    """A rate limit without Retry-After still holds off for the default backoff."""
+    client = await hass_ws_client(hass)  # authenticate before the clock moves
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.departures = [make_departure(planned=T(12, 5))]
+    entry = await setup_entry(hass, [board_subentry()])
+    (board,) = entry.runtime_data.boards.values()
+    request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    fake_provider.raise_on["async_departures"] = ProviderRateLimitError("slow")
+    freezer.tick(timedelta(seconds=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    fake_provider.raise_on.clear()
+    freezer.tick(timedelta(seconds=20))
+    await client.send_json_auto_id(request)
+    await client.receive_json()
+    assert len([c for c in fake_provider.calls if c[0] == "async_departures"]) == 2

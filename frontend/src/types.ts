@@ -14,6 +14,8 @@ export interface HomeAssistant {
   config: { time_zone: string };
 }
 
+// One item of `transit_commute/list`. Keep in step with websocket.py: the backend test
+// tests/test_websocket.py::test_list_contract_matches_card checks these exact fields.
 export interface ListItem {
   subentry_id: string;
   type: "journey" | "board";
@@ -102,6 +104,8 @@ export interface Tracking {
   boarded: boolean;
 }
 
+// Top-level fields of `transit_commute/details`; checked against serialize.py by
+// tests/test_websocket.py::test_details_contract_matches_card.
 export interface JourneyDetails {
   type: "journey";
   name: string;
