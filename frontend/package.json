@@ -1,0 +1,19 @@
+{
+  "name": "transit-commute-card",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": { "lit": "^3.0.0" },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "esbuild": "*",
+    "vitest": "*",
+    "happy-dom": "*"
+  }
+}
