@@ -1,0 +1,68 @@
+"""The person's position and the walk to the stop."""
+
+from __future__ import annotations
+
+from math import asin, ceil, cos, radians, sin, sqrt
+from typing import Literal
+
+from homeassistant.core import State
+
+from .const import (
+    GPS_ACCURACY_MAX_M,
+    LOCATION_WALK_MAX_M,
+    WALK_DETOUR,
+    WALK_SPEED_M_PER_MIN,
+)
+from .models import Place
+
+EARTH_RADIUS_M = 6_371_008.8
+
+
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Return the haversine distance in metres."""
+    p1, p2 = radians(lat1), radians(lat2)
+    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
+    return 2 * EARTH_RADIUS_M * asin(sqrt(a))
+
+
+def walk_minutes_from_distance(distance: float) -> int:
+    """Return whole minutes to walk a straight-line distance, allowing for detours."""
+    return ceil(distance * WALK_DETOUR / WALK_SPEED_M_PER_MIN)
+
+
+def in_zone(person: State | None, zone: State | None) -> bool:
+    """Return True if the person is in the zone."""
+    if person is None or zone is None:
+        return False
+    if zone.entity_id == "zone.home":
+        return person.state == "home"
+    return person.state == zone.name
+
+
+def resolve_walk(
+    person: State | None,
+    start_zone: State | None,
+    origin: Place,
+    configured: int,
+) -> tuple[int, Literal["configured", "location"]]:
+    """Return the walk time and where it came from."""
+    fallback = (configured, "configured")
+    if person is None or in_zone(person, start_zone):
+        return fallback
+    attrs = person.attributes
+    lat, lon, acc = attrs.get("latitude"), attrs.get("longitude"), attrs.get("gps_accuracy")
+    if lat is None or lon is None or acc is None or acc >= GPS_ACCURACY_MAX_M:
+        return fallback
+    if origin.latitude is None or origin.longitude is None:
+        return fallback
+    distance = distance_m(lat, lon, origin.latitude, origin.longitude)
+    if distance > LOCATION_WALK_MAX_M:
+        return fallback
+    return walk_minutes_from_distance(distance), "location"
+
+
+def suppressed_by_zone(
+    person: State | None, own_zone: State | None, partner_zone: State | None
+) -> bool:
+    """Return True when the person is in the partner's zone and not in our own."""
+    return in_zone(person, partner_zone) and not in_zone(person, own_zone)
