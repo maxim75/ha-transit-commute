@@ -50,13 +50,13 @@ async def test_details_journey_payload(hass, hass_ws_client, fake_provider, free
 async def test_details_board_marks_watched_and_fetches(
     hass, hass_ws_client, fake_provider, freezer
 ):
+    client = await hass_ws_client(hass)  # authenticate before the clock moves
     freezer.move_to("2026-12-09T12:00:00+11:00")
     fake_provider.departures = [make_departure(planned=T(12, 5), estimated=T(12, 6), platform="2")]
     entry = await setup_entry(hass, [board_subentry()])
     (board,) = entry.runtime_data.boards.values()
     assert board.data == ()
     assert not [c for c in fake_provider.calls if c[0] == "async_departures"]
-    client = await hass_ws_client(hass)
     await client.send_json_auto_id(
         {"type": "transit_commute/details", "subentry_id": board.subentry_id}
     )
@@ -71,11 +71,11 @@ async def test_details_board_marks_watched_and_fetches(
 async def test_details_board_refetches_when_older_than_interval(
     hass, hass_ws_client, fake_provider, freezer
 ):
+    client = await hass_ws_client(hass)  # authenticate before the clock moves
     freezer.move_to("2026-12-09T12:00:00+11:00")
     fake_provider.departures = [make_departure(planned=T(12, 5))]
     entry = await setup_entry(hass, [board_subentry()])
     (board,) = entry.runtime_data.boards.values()
-    client = await hass_ws_client(hass)
     request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
 
     def fetches() -> int:
@@ -108,22 +108,25 @@ async def test_details_board_refetches_when_older_than_interval(
 async def test_details_board_refetches_after_watch_lapses(
     hass, hass_ws_client, fake_provider, freezer
 ):
+    client = await hass_ws_client(hass)  # authenticate before the clock moves
     freezer.move_to("2026-12-09T12:00:00+11:00")
     fake_provider.departures = [make_departure(planned=T(15, 0))]
     entry = await setup_entry(hass, [board_subentry()])
     (board,) = entry.runtime_data.boards.values()
-    client = await hass_ws_client(hass)
     request = {"type": "transit_commute/details", "subentry_id": board.subentry_id}
     await client.send_json_auto_id(request)
     await client.receive_json()
 
-    for _ in range(3):  # the watch lapses; scheduled polls drop the departures
-        freezer.tick(timedelta(minutes=1, seconds=1))
+    # The watch lapses and scheduled polls drop the departures. Step in
+    # under a minute and ping, so the websocket heartbeat stays happy.
+    for _ in range(6):
+        freezer.tick(timedelta(seconds=30))
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
+        await client.send_json_auto_id({"type": "ping"})
+        await client.receive_json()
     assert board.data == ()
 
-    client = await hass_ws_client(hass)  # a fresh connection after the clock jump
     await client.send_json_auto_id(request)
     res = (await client.receive_json())["result"]
     assert len([c for c in fake_provider.calls if c[0] == "async_departures"]) == 3
