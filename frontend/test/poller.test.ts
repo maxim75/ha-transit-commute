@@ -85,4 +85,20 @@ describe("DetailsPoller", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("visible fetch restarts the interval", async () => {
+    const fetch = vi.fn().mockResolvedValue(1);
+    const p = new DetailsPoller(fetch, 20000, vi.fn(), vi.fn());
+    p.start();
+    await vi.advanceTimersByTimeAsync(15000);
+    setVisibility("hidden");
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10000); // old timer would have fired at 20s
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    p.stop();
+  });
 });

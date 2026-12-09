@@ -36,13 +36,18 @@ function dayKey(d: Date, tz: string | undefined): string {
   }).format(d);
 }
 
+function nextDayKey(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
 export function nextActiveLabel(t: string | Date, now: Date, hass: HomeAssistant): string {
   const d = toDate(t);
   const tz = zoneOf(hass);
   const clock = formatClock(d, hass);
   const day = dayKey(d, tz);
   if (day === dayKey(now, tz)) return `today ${clock}`;
-  if (day === dayKey(new Date(now.getTime() + 86400000), tz)) return `tomorrow ${clock}`;
+  if (day === nextDayKey(dayKey(now, tz))) return `tomorrow ${clock}`;
   const weekday = new Intl.DateTimeFormat(hass.locale?.language, {
     weekday: "short",
     ...(tz ? { timeZone: tz } : {}),

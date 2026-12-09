@@ -37,6 +37,26 @@ describe("time", () => {
     expect(nextActiveLabel("2026-12-10T20:12:00Z", now, h)).toBe("tomorrow 07:12");
     expect(nextActiveLabel("2026-12-13T20:12:00Z", now, h)).toBe("Mon 07:12");
   });
+
+  // Sydney DST 2027: ends Sun 4 Apr (25h day), starts Sun 3 Oct (23h day).
+  it("tomorrow on a 25-hour day", () => {
+    const h = hass("Australia/Sydney");
+    const now = new Date("2027-04-03T13:30:00Z"); // 4 Apr 00:30 AEDT
+    expect(nextActiveLabel("2027-04-04T21:12:00Z", now, h)).toBe("tomorrow 07:12"); // 5 Apr 07:12 AEST
+    expect(nextActiveLabel("2027-04-03T21:12:00Z", now, h)).toBe("today 07:12");
+  });
+
+  it("tomorrow before a 23-hour day, and the day after is a weekday", () => {
+    const h = hass("Australia/Sydney");
+    const now = new Date("2027-10-02T12:30:00Z"); // 2 Oct 23:30 AEST
+    expect(nextActiveLabel("2027-10-02T20:12:00Z", now, h)).toBe("tomorrow 07:12"); // 3 Oct
+    expect(nextActiveLabel("2027-10-03T20:12:00Z", now, h)).toBe("Mon 07:12"); // 4 Oct 07:12 AEDT
+  });
+
+  it("day boundary 23:30 to 00:30", () => {
+    const h = hass("Australia/Sydney");
+    expect(nextActiveLabel("2026-12-10T13:30:00Z", new Date("2026-12-10T12:30:00Z"), h)).toBe("tomorrow 00:30");
+  });
 });
 
 function TZ(): string {

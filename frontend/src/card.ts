@@ -64,7 +64,7 @@ export class TransitCommuteCard extends LitElement {
     const c = this._config;
     if (!c) return [];
     if (c.layout === "board") return c.board ? [c.board] : [];
-    return (c.journeys ?? []).slice(0, 2);
+    return [...new Set(c.journeys ?? [])].slice(0, 2);
   }
 
   private _patch(id: string, p: Partial<SubState>): void {
@@ -77,9 +77,8 @@ export class TransitCommuteCard extends LitElement {
     this._stopPolling();
     const interval = this._config.layout === "board" ? BOARD_POLL_MS : JOURNEY_POLL_MS;
     this._now = new Date();
-    this._tickTimer = setInterval(() => {
-      this._now = new Date();
-    }, TICK_MS);
+    this._tickStart();
+    document.addEventListener("visibilitychange", this._onVisibility);
     for (const id of this._ids()) {
       const poller = new DetailsPoller<Details>(
         () =>
@@ -100,7 +99,22 @@ export class TransitCommuteCard extends LitElement {
     }
   }
 
+  private _tickStart(): void {
+    if (this._tickTimer !== undefined) clearInterval(this._tickTimer);
+    this._tickTimer = setInterval(() => {
+      if (document.visibilityState === "visible") this._now = new Date();
+    }, TICK_MS);
+  }
+
+  private _onVisibility = (): void => {
+    if (document.visibilityState === "visible") {
+      this._now = new Date();
+      this._tickStart();
+    }
+  };
+
   private _stopPolling(): void {
+    document.removeEventListener("visibilitychange", this._onVisibility);
     for (const p of this._pollers.values()) p.stop();
     this._pollers.clear();
     if (this._tickTimer !== undefined) clearInterval(this._tickTimer);

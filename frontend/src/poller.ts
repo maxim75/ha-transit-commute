@@ -13,7 +13,10 @@ export class DetailsPoller<T> {
   private _visible = (): boolean => document.visibilityState === "visible";
 
   private _onVisibility = (): void => {
-    if (this._running && this._visible()) void this._tick();
+    if (!this._running || !this._visible()) return;
+    if (this._timer !== undefined) clearInterval(this._timer);
+    this._timerStart();
+    void this._tick();
   };
 
   start(): void {

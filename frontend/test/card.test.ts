@@ -135,4 +135,69 @@ describe("card data states", () => {
     await vi.advanceTimersByTimeAsync(15000);
     expect((el as any)._now.getTime() - before).toBeGreaterThanOrEqual(15000);
   });
+
+  it("duplicate ids poll once and stop on remove", async () => {
+    const callWS = vi.fn().mockResolvedValue(journey("J"));
+    const el = mk(callWS, { layout: "leave_by", journeys: ["a", "a"] });
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+    el.remove();
+    await vi.advanceTimersByTimeAsync(100000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("setting hass repeatedly does not add fetches", async () => {
+    const callWS = vi.fn().mockResolvedValue(journey("J"));
+    const el = mk(callWS);
+    await flush(el);
+    for (let i = 0; i < 10; i++) {
+      el.hass = { ...el.hass! };
+      await el.updateComplete;
+    }
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("hass set after connect starts polling", async () => {
+    const callWS = vi.fn().mockResolvedValue(journey("Late hass"));
+    const el = card();
+    el.setConfig({ layout: "leave_by", journeys: ["a"] });
+    document.body.appendChild(el);
+    await flush(el);
+    expect(callWS).not.toHaveBeenCalled();
+    el.hass = { callWS, locale: { language: "en", time_format: "24", time_zone: "server" }, config: { time_zone: "UTC" } };
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
+    await flush(el);
+    expect(text(el)).toContain("Late hass");
+  });
+
+  it("setConfig mid-flight ignores the old response", async () => {
+    const resolvers: Record<string, (v: unknown) => void> = {};
+    const callWS = vi.fn((m: any) => new Promise((r) => (resolvers[m.subentry_id] = r)));
+    const el = mk(callWS, { layout: "leave_by", journeys: ["a"] });
+    await flush(el);
+    el.setConfig({ layout: "leave_by", journeys: ["b"] });
+    await flush(el);
+    resolvers.a(journey("Old A"));
+    await flush(el);
+    expect(text(el)).not.toContain("Old A");
+    resolvers.b(journey("New B"));
+    await flush(el);
+    expect(text(el)).toContain("New B");
+  });
+
+  it("now tick pauses while hidden and resumes at once on visible", async () => {
+    const el = mk(vi.fn().mockResolvedValue(journey("J")));
+    await flush(el);
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    const t0 = (el as any)._now.getTime();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect((el as any)._now.getTime()).toBe(t0);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect((el as any)._now.getTime()).toBeGreaterThanOrEqual(t0 + 60000);
+  });
 });
