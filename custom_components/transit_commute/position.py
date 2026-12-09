@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from math import asin, ceil, cos, radians, sin, sqrt
+from math import asin, ceil, cos, isfinite, radians, sin, sqrt
 from typing import Literal
 
 from homeassistant.core import State
@@ -50,8 +50,15 @@ def resolve_walk(
     if person is None or in_zone(person, start_zone):
         return fallback
     attrs = person.attributes
-    lat, lon, acc = attrs.get("latitude"), attrs.get("longitude"), attrs.get("gps_accuracy")
-    if lat is None or lon is None or acc is None or acc >= GPS_ACCURACY_MAX_M:
+    try:
+        lat = float(attrs["latitude"])
+        lon = float(attrs["longitude"])
+        acc = float(attrs["gps_accuracy"])
+    except KeyError, TypeError, ValueError:
+        return fallback
+    if not (isfinite(lat) and isfinite(lon) and isfinite(acc)):
+        return fallback
+    if abs(lat) > 90 or abs(lon) > 180 or acc >= GPS_ACCURACY_MAX_M:
         return fallback
     if origin.latitude is None or origin.longitude is None:
         return fallback

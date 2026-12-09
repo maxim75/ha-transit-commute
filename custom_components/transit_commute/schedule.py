@@ -28,7 +28,10 @@ def window_bounds(window: Window, day: date, tz: tzinfo) -> tuple[datetime, date
 
 
 def is_active(window: Window, now: datetime) -> bool:
-    """Return True from WINDOW_LEAD before the start until the end, on an active day."""
+    """Return True from WINDOW_LEAD before the start until the end, on an active day.
+
+    `now` must be in local time.
+    """
     if WEEKDAYS[now.date().weekday()] not in window.days:
         return False
     start, end = window_bounds(window, now.date(), now.tzinfo)

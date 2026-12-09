@@ -71,6 +71,21 @@ def test_resolve_walk_from_location():
         person_at(3500, acc=10),
         person_without_gps("not_home"),
         person_home(),
+        State(
+            "person.max",
+            "not_home",
+            {"latitude": -33.88, "longitude": 151.2, "gps_accuracy": "unknown"},
+        ),
+        State(
+            "person.max", "not_home", {"latitude": "abc", "longitude": 151.2, "gps_accuracy": 10}
+        ),
+        State(
+            "person.max",
+            "not_home",
+            {"latitude": float("nan"), "longitude": 151.2, "gps_accuracy": 10},
+        ),
+        State("person.max", "not_home", {"latitude": 95, "longitude": 151.2, "gps_accuracy": 10}),
+        person_at(400, acc=100),
     ],
 )
 def test_resolve_walk_fallbacks(person):
@@ -92,3 +107,7 @@ def test_suppressed_by_zone():
     assert suppressed_by_zone(at_work, home_zone(), work_zone())
     assert not suppressed_by_zone(at_work, work_zone(), home_zone())
     assert not suppressed_by_zone(State("person.max", "not_home"), home_zone(), work_zone())
+
+
+def test_resolve_walk_accuracy_boundary():
+    assert resolve_walk(person_at(400, acc=99), home_zone(), ORIGIN, 5) == (7, "location")

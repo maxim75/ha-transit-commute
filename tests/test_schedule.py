@@ -46,3 +46,9 @@ def test_next_start_no_days():
     assert (
         next_start(Window(frozenset(), time(7), time(9)), datetime(2026, 12, 9, tzinfo=SYD)) is None
     )
+
+
+def test_next_start_when_now_is_start():
+    assert next_start(WD, datetime(2026, 12, 9, 7, 0, tzinfo=SYD)) == datetime(
+        2026, 12, 10, 7, 0, tzinfo=SYD
+    )
