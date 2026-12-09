@@ -232,7 +232,7 @@ var Ge=Object.defineProperty;var Xe=Object.getOwnPropertyDescriptor;var S=(n,t,e
       ${n.arrival?w(n.arrival,t):"\u2014"}
     </span>
     ${e?c`<span class="cancelled-label" style="color:${f.red}">${d.cancelled}</span>`:K(Ce(n))}
-  </div>`}function Qt(n){let t=(n.alerts??[]).find(r=>r?.counts);if(!t)return p;let e=n.impact_minutes!=null?c` +${n.impact_minutes} min`:p;return c`<div class="disruption">${t.title}${e}</div>`}function dt(n,t,e){return n.active===!1?Zt(n,t,e):c`<div class="message">${d.noServices}</div>`}function Me(n,t,e){let r=ut(n),s=(n.options??[]).filter(Boolean);return n.active===!1||s.length===0?c`${r}${dt(n,t,e)}`:c`${r}${Z(s[0])?p:gn(n,t)}${yn(s[0],e)}
+  </div>`}function Qt(n){let t=(n.alerts??[]).find(r=>r?.counts);if(!t)return p;let e=n.impact_minutes!=null&&n.impact_minutes>0?c` +${n.impact_minutes} min`:p;return c`<div class="disruption">${t.title}${e}</div>`}function dt(n,t,e){return n.active===!1?Zt(n,t,e):c`<div class="message">${d.noServices}</div>`}function Me(n,t,e){let r=ut(n),s=(n.options??[]).filter(Boolean);return n.active===!1||s.length===0?c`${r}${dt(n,t,e)}`:c`${r}${Z(s[0])?p:gn(n,t)}${yn(s[0],e)}
     ${s.slice(1,3).map(i=>Kt(i,t,e))}
     ${Qt(n)}`}function _n(n){let t=n?.trim();return t?/^[A-Za-z]{2,}\b/.test(t)?t:`Platform ${t}`:null}function $n(n,t){let e=n.is_cancelled===!0,r=_n(n.platform),s=At(n.occupancy),i=n.estimated??n.planned,o=i?z(i,t):null;return c`<div class="board-row">
     ${pt(n.mode,n.line,e)}

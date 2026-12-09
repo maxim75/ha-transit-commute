@@ -10,5 +10,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/maxim75/ha-transit-commute/issues",
   "requirements": ["tfnsw-trip-planner[realtime]==1.6.0"],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

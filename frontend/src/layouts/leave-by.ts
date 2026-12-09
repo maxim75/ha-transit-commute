@@ -116,7 +116,8 @@ function renderFirst(o: Option, hass: HomeAssistant): TemplateResult {
 export function renderDisruption(d: JourneyDetails): TemplateResult | typeof nothing {
   const a = (d.alerts ?? []).find((x) => x?.counts);
   if (!a) return nothing;
-  const impact = d.impact_minutes != null ? html` +${d.impact_minutes} min` : nothing;
+  // Only show the impact when the alert actually makes the trip later.
+  const impact = d.impact_minutes != null && d.impact_minutes > 0 ? html` +${d.impact_minutes} min` : nothing;
   return html`<div class="disruption">${a.title}${impact}</div>`;
 }
 
