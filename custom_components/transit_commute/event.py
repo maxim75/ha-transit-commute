@@ -34,6 +34,7 @@ def journey_events(
 
     The first snapshot is only a baseline. Muting drops the disruption
     events; delays, cancellations and connection risk always fire.
+    ``delayed`` fires only on the transition into LATE, not while it persists.
     """
     if prev is None:
         return []

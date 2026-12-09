@@ -71,6 +71,7 @@ async def test_no_service_state(hass, fake_provider, freezer):
     assert hass.states.get("sensor.home_to_work_status").state == "no_service"
     for key in ("leave_by", "next_departure", "arrival"):
         assert hass.states.get(f"sensor.home_to_work_{key}").state == "unknown"
+    assert hass.states.get("sensor.home_to_work_delay").state == "unknown"
 
 
 async def test_board_next_skips_cancelled(hass, fake_provider):

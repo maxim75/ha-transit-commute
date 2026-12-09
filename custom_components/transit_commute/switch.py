@@ -60,8 +60,9 @@ class MuteSwitch(TransitCommuteEntity[JourneyCoordinator], SwitchEntity, Restore
         """Restore a mute set today; reset it at every midnight."""
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
-        if last is not None and last.state == "on" and last.attributes.get("muted_on") == _today():
-            self._muted_on = _today()
+        today = _today()
+        if last is not None and last.state == "on" and last.attributes.get("muted_on") == today:
+            self._muted_on = today
             self.coordinator.muted = True
         self.async_on_remove(
             async_track_time_change(self.hass, self._async_midnight, hour=0, minute=0, second=0)

@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.transit_commute.event import journey_events
 from custom_components.transit_commute.planning import Status
+from custom_components.transit_commute.providers import ProviderConnectionError
 from tests.helpers import T, bus, make_alert, setup_journey, snap
 
 
@@ -123,3 +124,41 @@ async def test_mute_restored_from_today_is_on(hass, fake_provider, freezer):
     coordinator = await setup_journey(hass, fake_provider)
     assert hass.states.get("switch.home_to_work_mute_alerts").state == STATE_ON
     assert coordinator.muted is True
+
+
+async def test_unchanged_and_stale_refresh_fire_nothing(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    coordinator = await setup_journey(hass, fake_provider)
+    fake_provider.options = [bus(T(8, 10), T(8, 30), arr_est=T(8, 35))]
+    freezer.tick(timedelta(seconds=60))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    fired = hass.states.get("event.home_to_work_update")
+    assert fired.attributes["event_type"] == "delayed"
+
+    # Unchanged data, then a transient failure that keeps the last snapshot.
+    for raise_on in ({}, {"async_plan": ProviderConnectionError("down")}):
+        fake_provider.raise_on = raise_on
+        freezer.tick(timedelta(seconds=60))
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get("event.home_to_work_update")
+        assert state.state == fired.state
+        assert state.attributes["event_type"] == "delayed"
+
+
+async def test_mute_survives_reload(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    coordinator = await setup_journey(hass, fake_provider)
+    entity_id = "switch.home_to_work_mute_alerts"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+    (entry,) = hass.config_entries.async_entries("transit_commute")
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    (new_coordinator,) = entry.runtime_data.journeys.values()
+    assert new_coordinator is not coordinator
+    assert hass.states.get(entity_id).state == STATE_ON
+    assert new_coordinator.muted is True
