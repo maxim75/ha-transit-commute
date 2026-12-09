@@ -214,3 +214,22 @@ async def test_vehicle_entities_unavailable_on_failed_update(hass, fake_provider
     entry.runtime_data.vehicles.async_set_update_error(RuntimeError("x"))
     await hass.async_block_till_done()
     assert hass.states.get("sensor.home_to_work_stops_away").state == "unavailable"
+
+
+async def test_vehicle_entities_keep_coordinator_polling(hass, fake_provider, freezer):
+    from custom_components.transit_commute.const import VEHICLE_INTERVAL
+    from tests.test_vehicles import start, store_outline, veh, vehicle_calls
+
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    entry = await start(hass, fake_provider)
+    store_outline(entry)
+    entity_id = "sensor.home_to_work_stops_away"
+    seen = len(vehicle_calls(fake_provider))
+    for latitude in (-33.805, -33.815):
+        fake_provider.vehicles = {"buses": [veh(lat=latitude, updated=dt_util.utcnow())]}
+        freezer.tick(VEHICLE_INTERVAL)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert len(vehicle_calls(fake_provider)) > seen
+        seen = len(vehicle_calls(fake_provider))
+    assert hass.states.get(entity_id).state == "0"

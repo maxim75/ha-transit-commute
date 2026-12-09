@@ -319,7 +319,7 @@ def test_tracking_events_boarded_data():
     assert ev == [("boarded", {"trip_id": "A", "line": "440", "arrival": T(8, 30).isoformat()})]
 
 
-async def _vehicle_setup(hass, fake_provider, initial=None):
+async def _vehicle_setup(hass, fake_provider):
     from tests.helpers import journey_subentry, setup_entry
 
     entry = await setup_entry(hass, [journey_subentry()])

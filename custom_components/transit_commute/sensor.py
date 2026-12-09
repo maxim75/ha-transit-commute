@@ -11,7 +11,6 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
-    SensorStateClass,
 )
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
@@ -200,8 +199,6 @@ class BoardNextSensor(TransitCommuteEntity[BoardCoordinator], SensorEntity):
 
 class StopsAwaySensor(TransitCommuteEntity[VehiclesCoordinator], SensorEntity):
     """How many stops the tracked vehicle is from the person's stop."""
-
-    _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator: VehiclesCoordinator, subentry_id: str, title: str) -> None:
         super().__init__(coordinator, subentry_id, title, "stops_away")
