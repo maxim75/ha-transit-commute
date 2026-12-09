@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import tempfile
 from collections.abc import Callable, Iterable
@@ -38,6 +39,14 @@ _LOGGER = logging.getLogger(__name__)
 def _free_bytes(path: str) -> int:
     """Return the free disk space at path."""
     return shutil.disk_usage(path).free
+
+
+TMP_DIR = ".transit_commute_tmp"
+
+
+def _tmp_prefix(entry_id: str) -> str:
+    """Prefix of the entry's download dirs; per entry, so a sweep spares other entries."""
+    return f"transit_commute_{entry_id}_"
 
 
 def _storage_key(entry_id: str) -> str:
@@ -144,6 +153,20 @@ class TimetableStore:
         """Delete the storage file."""
         await async_remove_store(self._hass, self._entry_id)
 
+    async def async_sweep_temp(self) -> None:
+        """Remove download dirs this entry left behind (a crash or a reload mid-download)."""
+        parent = Path(self._hass.config.path(TMP_DIR))
+        prefix = _tmp_prefix(self._entry_id)
+
+        def sweep() -> None:
+            if not parent.is_dir():
+                return
+            for path in parent.glob(f"{prefix}*"):
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+
+        await self._hass.async_add_executor_job(sweep)
+
     def _wanted(self) -> dict[str, set[LineRef]]:
         """Return the wanted refs grouped by bundle."""
         wanted: dict[str, set[LineRef]] = {}
@@ -228,8 +251,14 @@ class TimetableStore:
             else BundleVersion(record.get("etag"), record.get("last_modified"))
         )
 
+        parent = self._hass.config.path(TMP_DIR)
+        prefix = _tmp_prefix(self._entry_id)
+
         def make_tmpdir() -> tuple[str, int]:
-            path = tempfile.mkdtemp(prefix="transit_commute_")
+            # Under the config dir: /tmp may be a small RAM disk, and the
+            # free space that matters is where the bundle is written.
+            os.makedirs(parent, exist_ok=True)
+            path = tempfile.mkdtemp(prefix=prefix, dir=parent)
             try:
                 return path, _free_bytes(path) // DISK_HEADROOM
             except BaseException:

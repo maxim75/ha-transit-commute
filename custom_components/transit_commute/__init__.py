@@ -155,6 +155,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         )
     )
 
+    await data.timetables.async_sweep_temp()
     await data.timetables.async_load()
     await data.timetables.async_prune()
 

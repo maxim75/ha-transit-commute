@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import tempfile
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -72,8 +72,13 @@ def make_store(hass, fake, configs, caps=None):
 
 
 @pytest.fixture
-def store(hass, fake, configs, tmp_path, monkeypatch):
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+def tmp_parent(hass):
+    """Where the store makes its download dirs."""
+    return Path(hass.config.path(".transit_commute_tmp"))
+
+
+@pytest.fixture
+def store(hass, fake, configs):
     return make_store(hass, fake, configs)
 
 
@@ -116,20 +121,20 @@ async def test_not_modified_keeps_routes(hass, store, fake, freezer):
     assert store.due_bundles(timetable.dt_util.utcnow()) == {}
 
 
-async def test_failed_download_keeps_routes_and_cleans_temp(hass, store, fake, tmp_path, freezer):
+async def test_failed_download_keeps_routes_and_cleans_temp(hass, store, fake, tmp_parent, freezer):
     await store.async_refresh()
     fake.fetch_result = ProviderError("boom")
     freezer.tick(TIMETABLE_INTERVAL + timedelta(seconds=1))
     await store.async_refresh()
     assert store.outline_for_trip("t1") is not None
-    assert list(tmp_path.glob("transit_commute_*")) == []
+    assert list(tmp_parent.glob("transit_commute_*")) == []
 
 
-async def test_raise_on_fetch_cleans_temp(hass, store, fake, tmp_path):
+async def test_raise_on_fetch_cleans_temp(hass, store, fake, tmp_parent):
     fake.raise_on["async_fetch_bundle"] = OSError("disk")
     await store.async_refresh()
     assert store.outline_for_trip("t1") is None
-    assert list(tmp_path.glob("transit_commute_*")) == []
+    assert list(tmp_parent.glob("transit_commute_*")) == []
 
 
 async def test_too_large_raises_disk_issue(hass, store, fake, freezer):
@@ -144,10 +149,36 @@ async def test_too_large_raises_disk_issue(hass, store, fake, freezer):
     assert ir.async_get(hass).async_get_issue(DOMAIN, "timetable_disk_space_e1") is None
 
 
-async def test_max_bytes_is_half_free_disk(hass, store, fake):
-    with patch("custom_components.transit_commute.timetable._free_bytes", return_value=1000):
+async def test_max_bytes_is_half_free_disk(hass, store, fake, tmp_parent):
+    with patch(
+        "custom_components.transit_commute.timetable._free_bytes", return_value=1000
+    ) as free:
         await store.async_refresh()
     assert _fetches(fake)[0][2]["max_bytes"] == 500
+    assert Path(free.call_args.args[0]).parent == tmp_parent
+
+
+async def test_download_dir_under_config_dir(hass, store, fake, tmp_parent):
+    await store.async_refresh()
+    dest = _fetches(fake)[0][1][1]
+    assert dest.parent.parent == tmp_parent
+    assert dest.parent.name.startswith("transit_commute_e1_")
+    assert not dest.parent.exists()
+
+
+async def test_sweep_removes_own_stale_dirs(hass, store, tmp_parent):
+    own = tmp_parent / "transit_commute_e1_abc"
+    other = tmp_parent / "transit_commute_e2_abc"
+    for path in (own, other):
+        path.mkdir(parents=True)
+        (path / "bundle.zip").write_bytes(b"zip")
+    await store.async_sweep_temp()
+    assert not own.exists() and other.exists()
+
+
+async def test_sweep_without_parent_is_quiet(hass, store, tmp_parent):
+    await store.async_sweep_temp()
+    assert not tmp_parent.exists()
 
 
 async def test_no_route_shapes_capability_no_download(hass, fake, configs):

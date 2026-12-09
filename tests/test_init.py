@@ -305,3 +305,20 @@ async def test_gaining_route_shapes_runs_due_check(hass, fake_provider, freezer)
     await async_check_capabilities(hass, entry)
     await _advance(hass, freezer, SETUP_DELAY)
     assert len(_fetches(fake_provider)) == 1
+
+
+def _make_stale_dir(path):
+    path.mkdir(parents=True)
+    (path / "bundle.zip").write_bytes(b"zip")
+
+
+async def test_setup_sweeps_stale_download_dirs(hass, fake_provider):
+    from pathlib import Path
+
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_API_KEY: "k"}, entry_id="e1")
+    stale = Path(hass.config.path(".transit_commute_tmp", "transit_commute_e1_old"))
+    _make_stale_dir(stale)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not await hass.async_add_executor_job(stale.exists)
