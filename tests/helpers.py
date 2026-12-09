@@ -6,6 +6,9 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
 from custom_components.transit_commute.models import (
     Alert,
     Capability,
@@ -206,3 +209,65 @@ def bus(
             arr_est=arr_est,
         )
     )
+
+
+JOURNEY_DATA: dict[str, Any] = {
+    "name": "Home to work",
+    "origin": Place("200812", "Railway Square", -33.8840, 151.2010).to_dict(),
+    "destination": Place("202210", "Town Hall", -33.8732, 151.2061).to_dict(),
+    "allowed_lines": ["nsw:74440"],
+    "walk_minutes": 5,
+    "min_transfer_minutes": 3,
+    "days": ["mon", "tue", "wed", "thu", "fri"],
+    "window_start": "07:00:00",
+    "window_end": "09:30:00",
+    "owner": None,
+    "start_zone": "zone.home",
+    "direction": "outbound",
+    "pair_id": None,
+}
+
+
+async def start_flow(hass: HomeAssistant, entry: ConfigEntry, subentry_type: str) -> dict[str, Any]:
+    """Start a sub-entry flow as the user."""
+    return await hass.config_entries.subentries.async_init(
+        (entry.entry_id, subentry_type), context={"source": "user"}
+    )
+
+
+async def start_journey_flow(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    """Start the add-journey flow."""
+    return await start_flow(hass, entry, "journey")
+
+
+async def configure(
+    hass: HomeAssistant, result: dict[str, Any], user_input: dict[str, Any]
+) -> dict[str, Any]:
+    """Submit a sub-entry flow step."""
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+
+
+def details(**overrides: Any) -> dict[str, Any]:
+    """Journey details-step input."""
+    data: dict[str, Any] = {
+        "name": "Home to work",
+        "walk_minutes": 5,
+        "min_transfer_minutes": 3,
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "window_start": "07:00:00",
+        "window_end": "09:30:00",
+        "start_zone": "zone.home",
+        "add_return": False,
+    }
+    return data | overrides
+
+
+def return_details(**overrides: Any) -> dict[str, Any]:
+    """Return-trip step input."""
+    data: dict[str, Any] = {
+        "name": "Work to home",
+        "walk_minutes": 5,
+        "window_start": "16:30:00",
+        "window_end": "19:00:00",
+    }
+    return data | overrides

@@ -7,18 +7,25 @@ from hashlib import sha256
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+)
 from homeassistant.const import CONF_API_KEY
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 
-from .const import DOMAIN
+from .const import DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from .models import Capability
 from .providers import ProviderAuthError, ProviderConnectionError, ProviderError
 from .providers.tfnsw import TfnswProvider
+from .subentry_flows import JourneySubentryFlow, StopBoardSubentryFlow
 
 PORTAL_URL = "https://opendata.transport.nsw.gov.au/"
 KEY_SCHEMA = vol.Schema(
@@ -40,6 +47,17 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
         """Initialise the flow."""
         self._api_key: str | None = None
         self._capabilities: frozenset[Capability] = frozenset()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Journeys and stop boards are sub-entries of the API-key entry."""
+        return {
+            SUBENTRY_JOURNEY: JourneySubentryFlow,
+            SUBENTRY_STOP_BOARD: StopBoardSubentryFlow,
+        }
 
     async def _validate(self, api_key: str) -> tuple[str | None, frozenset[Capability]]:
         """Return (error key, capabilities) for an API key."""

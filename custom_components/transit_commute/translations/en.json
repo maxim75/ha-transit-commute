@@ -29,5 +29,146 @@
       "already_configured": "This API key is already configured.",
       "reauth_successful": "The API key was updated."
     }
+  },
+  "config_subentries": {
+    "journey": {
+      "initiate_flow": {
+        "user": "Add journey"
+      },
+      "entry_type": "Journey",
+      "step": {
+        "user": {
+          "title": "Where does the journey start?",
+          "description": "Search by name, or choose a place to search near.",
+          "data": {
+            "query": "Stop name",
+            "near": "Search near"
+          }
+        },
+        "origin_pick": {
+          "title": "Choose the starting stop",
+          "data": {
+            "stop": "Stop"
+          }
+        },
+        "destination": {
+          "title": "Where does it end?",
+          "data": {
+            "query": "Stop name"
+          }
+        },
+        "destination_pick": {
+          "title": "Choose the destination stop",
+          "data": {
+            "stop": "Stop"
+          }
+        },
+        "lines": {
+          "title": "Which lines count?",
+          "description": "Lines found on this trip right now. Untick any you do not use.",
+          "data": {
+            "lines": "Lines"
+          }
+        },
+        "details": {
+          "title": "Journey details",
+          "data": {
+            "name": "Name",
+            "walk_minutes": "Walk to the stop (minutes)",
+            "min_transfer_minutes": "Minimum transfer time (minutes)",
+            "days": "Days",
+            "window_start": "Window start",
+            "window_end": "Window end",
+            "owner": "Person (optional)",
+            "start_zone": "Starting zone (optional)",
+            "add_return": "Also add the return trip"
+          }
+        },
+        "return_details": {
+          "title": "Return trip",
+          "data": {
+            "name": "Name",
+            "walk_minutes": "Walk to the stop (minutes)",
+            "window_start": "Window start",
+            "window_end": "Window end",
+            "start_zone": "Starting zone (optional)"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit journey",
+          "data": {
+            "name": "Name",
+            "walk_minutes": "Walk to the stop (minutes)",
+            "min_transfer_minutes": "Minimum transfer time (minutes)",
+            "days": "Days",
+            "window_start": "Window start",
+            "window_end": "Window end",
+            "owner": "Person (optional)",
+            "start_zone": "Starting zone (optional)",
+            "lines": "Lines"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Could not reach Transport for NSW.",
+        "no_stops": "No stops found.",
+        "query_required": "Enter a stop name or choose a place to search near.",
+        "window_order": "The window must end after it starts."
+      },
+      "abort": {
+        "reconfigure_successful": "Settings updated."
+      }
+    },
+    "stop_board": {
+      "initiate_flow": {
+        "user": "Add stop board"
+      },
+      "entry_type": "Stop board",
+      "step": {
+        "user": {
+          "title": "Find the stop",
+          "description": "Search by name, or choose a place to search near.",
+          "data": {
+            "query": "Stop name",
+            "near": "Search near"
+          }
+        },
+        "pick": {
+          "title": "Choose the stop",
+          "data": {
+            "stop": "Stop"
+          }
+        },
+        "lines": {
+          "title": "Which lines?",
+          "description": "Leave empty to show every line.",
+          "data": {
+            "lines": "Lines"
+          }
+        },
+        "name": {
+          "title": "Name the board",
+          "data": {
+            "name": "Name"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit stop board",
+          "data": {
+            "name": "Name",
+            "lines": "Lines"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Could not reach Transport for NSW.",
+        "no_stops": "No stops found.",
+        "query_required": "Enter a stop name or choose a place to search near.",
+        "window_order": "The window must end after it starts."
+      },
+      "abort": {
+        "reconfigure_successful": "Settings updated."
+      }
+    }
   }
 }
