@@ -6,12 +6,14 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+import homeassistant.helpers.config_validation as cv
 from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
 
-from .const import CAPABILITY_INTERVAL, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
+from .const import CAPABILITY_INTERVAL, DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
 from .coordinator import (
     AlertsCoordinator,
     BoardCoordinator,
@@ -24,6 +26,10 @@ from .journey_config import JourneyConfig, StopBoardConfig
 from .providers import ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
+from .services import async_register_services
+from .websocket import async_register_websocket
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -60,6 +66,13 @@ def _build_journeys(
         )
         journeys[sid] = JourneyCoordinator(hass, entry, sid, config, provider, alerts, partner_zone)
     return journeys
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the details websocket command and the plan_trip service."""
+    async_register_websocket(hass)
+    async_register_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> bool:

@@ -1,0 +1,26 @@
+plan_trip:
+  fields:
+    origin:
+      required: true
+      example: "Central"
+      selector:
+        text:
+    destination:
+      required: true
+      example: "Town Hall"
+      selector:
+        text:
+    datetime:
+      required: false
+      selector:
+        datetime:
+    arrive_by:
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: transit_commute

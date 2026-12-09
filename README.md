@@ -1,0 +1,79 @@
+# Transit Commute
+
+A Home Assistant integration that watches your commute on Transport for NSW (TfNSW) and tells you when to leave. It plans live trips with the TfNSW Trip Planner, works out a leave-by time from your walk to the stop, and raises disruption, delay and connection-risk signals. Polling only runs inside your commute windows, so it stays within the free API quota.
+
+## Installation (HACS custom repository)
+
+1. In HACS, open the three-dot menu, then **Custom repositories**.
+2. Add this repository's URL with the category **Integration**.
+3. Install **Transit Commute**, then restart Home Assistant.
+4. Go to **Settings > Devices & services > Add integration** and choose **Transit Commute**.
+
+Requires Home Assistant 2026.10.0 or newer.
+
+## Getting a Transport for NSW API key
+
+1. Register at the [Open Data Hub](https://opendata.transport.nsw.gov.au/) and create an application.
+2. Add these products to the application and copy its API key into the integration:
+
+| Product | What it enables |
+|---|---|
+| Trip Planner APIs | Required. Journeys, leave-by times, delays, stop boards, alerts. |
+| Public Transport - Realtime Vehicle Positions | Live vehicle tracking and the live map (coming later). |
+| Public Transport - Timetables - For Realtime | Route outlines on the map (coming later). |
+
+Missing optional products never fail setup. The integration shows a repair notice, disables only the feature that needs them, and re-checks once a day.
+
+## Adding a journey, a return trip and a stop board
+
+On the integration's page, use **Add journey** or **Add stop board**.
+
+- **Journey**: choose the origin (search by name, or stops near a home zone) and the destination. The integration plans one trip and offers the lines it found; untick any you do not use. Then set the walk time, active days and window (for example 07:00 to 09:30), an optional owner (a person entity, used to estimate your walk) and an optional start zone. Windows must end after they start.
+- **Return trip**: tick "add return trip" while adding a journey. It creates the reverse journey with its own name, walk time and window, linked to the first one.
+- **Stop board**: pick a stop and optionally filter by line. A board polls only while a dashboard card is showing it, or while an active journey starts at that stop.
+
+Changing a journey's details or lines is done from its options. To change its stops, delete it and add a new one.
+
+## Entities
+
+One device per journey and per stop board. Lists (options, legs, departures) are served to the dashboard card through a websocket command, not state attributes.
+
+Per journey:
+
+| Entity | Type | Notes |
+|---|---|---|
+| `sensor.<j>_leave_by` | timestamp | First catchable departure minus walk time |
+| `sensor.<j>_next_departure` | timestamp | First transit leg departure, live if available |
+| `sensor.<j>_arrival` | timestamp | At the destination |
+| `sensor.<j>_delay` | duration (min) | Arrival delay against the timetable |
+| `sensor.<j>_status` | enum | `on_time`, `late`, `cancelled`, `disrupted`, `scheduled_only`, `no_service`, `inactive` |
+| `sensor.<j>_stops_away` | int | Coming later: tracked vehicle's stops before the origin |
+| `binary_sensor.<j>_disruption` | problem | An alert touches this journey's stops or lines |
+| `binary_sensor.<j>_connection_risk` | problem | Interchange gap below the minimum transfer time |
+| `event.<j>_update` | event | `delayed`, `cancelled`, `connection_at_risk`, `disruption_started`, `disruption_ended` (`vehicle_approaching` and `boarded` come later) |
+| `device_tracker.<j>_vehicle` | GPS | Coming later: the tracked vehicle |
+| `switch.<j>_mute_alerts` | switch | Mutes disruption events until midnight |
+
+Per stop board: `sensor.<s>_next_departure` (timestamp of the next departure).
+
+## Plan a trip from scripts and voice
+
+The `transit_commute.plan_trip` action returns trip options (it only responds with data, it changes nothing).
+
+```yaml
+action: transit_commute.plan_trip
+data:
+  origin: Central          # a stop name, or a numeric stop ID
+  destination: "202210"
+  datetime: "2026-12-09 08:00:00"   # optional, local time if no offset
+  arrive_by: false                  # optional
+response_variable: trip
+```
+
+## Privacy
+
+Your position stays in Home Assistant. Trip planning uses stop IDs only. The one call that sends coordinates is the optional "near" stop search during setup, and it sends coordinates rounded to three decimal places (about 100 m). Your API key is stored in the config entry and is never logged.
+
+## Attribution
+
+Data: Transport for NSW, CC BY 4.0

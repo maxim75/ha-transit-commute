@@ -1,0 +1,41 @@
+"""The details websocket command used by the dashboard card."""
+
+from __future__ import annotations
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN
+from .serialize import board_details, journey_details
+
+
+def async_register_websocket(hass: HomeAssistant) -> None:
+    """Register the command."""
+    websocket_api.async_register_command(hass, websocket_details)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "transit_commute/details", vol.Required("subentry_id"): str}
+)
+@websocket_api.async_response
+async def websocket_details(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Return journey options or stop departures for one sub-entry."""
+    subentry_id = msg["subentry_id"]
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        data = entry.runtime_data
+        if (journey := data.journeys.get(subentry_id)) is not None:
+            connection.send_result(msg["id"], journey_details(journey, data.capabilities))
+            return
+        if (board := data.boards.get(subentry_id)) is not None:
+            board.mark_watched()
+            if not board.has_fetched:
+                await board.async_request_refresh()
+            connection.send_result(msg["id"], board_details(board, data.capabilities))
+            return
+    connection.send_error(msg["id"], "not_found", f"No journey or stop board {subentry_id}")

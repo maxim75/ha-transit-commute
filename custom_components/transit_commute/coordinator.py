@@ -91,6 +91,11 @@ class _ProviderCoordinator[DataT](DataUpdateCoordinator[DataT]):
         self._interval = interval
         self._last_success: datetime | None = None
 
+    @property
+    def last_success(self) -> datetime | None:
+        """When the last update succeeded."""
+        return self._last_success
+
     async def _async_fetch(self) -> DataT:
         """Return fresh data; provider errors propagate."""
         raise NotImplementedError
@@ -337,6 +342,7 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         self.config = config
         self._journeys = journeys
         self._watched_until: datetime | None = None
+        self.has_fetched = False
 
     def mark_watched(self) -> None:
         """Keep polling for BOARD_WATCH from now."""
@@ -355,6 +361,7 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         if not self._should_poll():
             return self.data if self.data is not None else ()
         departures = await self.provider.async_departures(self.config.stop.id)
+        self.has_fetched = True
         lines = self.config.lines
         return tuple(d for d in departures if not lines or d.line_id in lines)
 

@@ -242,5 +242,41 @@
       "title": "Route outlines unavailable",
       "description": "Your Transport for NSW API key does not include the timetables product, so route outlines are not drawn on the map. Add the product to your application on the Open Data Hub; this notice clears within a day of the key gaining access."
     }
+  },
+  "exceptions": {
+    "no_entry": {
+      "message": "Transit Commute is not set up."
+    },
+    "stop_not_found": {
+      "message": "No stop found for \"{query}\"."
+    }
+  },
+  "services": {
+    "plan_trip": {
+      "name": "Plan trip",
+      "description": "Plans a trip between two stops and returns the options.",
+      "fields": {
+        "origin": {
+          "name": "Origin",
+          "description": "Stop name, or numeric stop ID."
+        },
+        "destination": {
+          "name": "Destination",
+          "description": "Stop name, or numeric stop ID."
+        },
+        "datetime": {
+          "name": "Date and time",
+          "description": "When to leave (or arrive). Defaults to now."
+        },
+        "arrive_by": {
+          "name": "Arrive by",
+          "description": "Treat the date and time as the arrival time."
+        },
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Which Transit Commute entry to use. Defaults to the first loaded one."
+        }
+      }
+    }
   }
 }
