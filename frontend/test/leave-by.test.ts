@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render } from "lit";
-import { renderLeaveBy } from "../src/layouts/leave-by";
+import { isOptionCancelled, optionDepartsLive, renderLeaveBy } from "../src/layouts/leave-by";
 
 const hass: any = {
   callWS: async () => ({}),
@@ -14,7 +14,7 @@ const leg = (over: Record<string, unknown> = {}) => ({
   mode: "train", line: "T4 Eastern Suburbs & Illawarra Line", is_realtime: true, is_cancelled: false,
   ...over,
 });
-const option = (dep: string, arr: string, rt = true, legs: any[] = [leg()]) => ({
+const option = (dep: string, arr: string, rt = true, legs: any[] = [leg({ is_realtime: rt })]) => ({
   departure: dep, arrival: arr, is_realtime: rt, legs,
 });
 const details = (over: Record<string, unknown> = {}): any => ({
@@ -149,5 +149,33 @@ describe("leave-by layout", () => {
   it("filters null options", () => {
     const el = draw(details({ options: [null, option(at(15), at(45))] }));
     expect(txt(el)).toContain("dep 08:15");
+  });
+
+  it("departure mark follows the first transit leg, not any live leg", () => {
+    const legs = [
+      leg({ mode: "walk", line: null, is_realtime: true }),
+      leg({ is_realtime: false }),
+      leg({ mode: "bus", line: "333", is_realtime: true }),
+    ];
+    // option.is_realtime is true because a later leg is live
+    const mixed = option(at(15), at(45), true, legs);
+    const el = draw(details({ options: [mixed, mixed] }));
+    expect(el.querySelector(".live-dot")).toBeNull();
+    expect(el.querySelector(".option-main .scheduled")!.textContent).toBe("scheduled");
+    expect(el.querySelector(".option-row .scheduled")!.textContent).toBe("scheduled");
+  });
+
+  it("optionDepartsLive reads the first non-walk leg", () => {
+    expect(optionDepartsLive(option(at(1), at(2), true, [leg({ is_realtime: false }), leg()]))).toBe(false);
+    expect(optionDepartsLive(option(at(1), at(2), false, [leg({ mode: "walk", is_realtime: false }), leg()]))).toBe(true);
+    expect(optionDepartsLive(option(at(1), at(2), true, [leg({ mode: "walk" })]))).toBe(false);
+    expect(optionDepartsLive({ departure: null, arrival: null, is_realtime: true, legs: null } as any)).toBe(false);
+    expect(optionDepartsLive(null)).toBe(false);
+  });
+
+  it("a cancelled walk leg does not cancel the option", () => {
+    const o = option(at(15), at(45), true, [leg({ mode: "walk", line: null, is_cancelled: true }), leg()]);
+    expect(isOptionCancelled(o as any)).toBe(false);
+    expect(isOptionCancelled(option(at(15), at(45), true, [leg({ is_cancelled: true })]) as any)).toBe(true);
   });
 });

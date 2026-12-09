@@ -129,11 +129,25 @@ describe("card data states", () => {
   });
 
   it("now ticks every 15s", async () => {
+    vi.setSystemTime(new Date("2026-12-09T08:00:00Z")); // on a whole minute
     const el = mk(vi.fn().mockResolvedValue(journey("J")));
     await flush(el);
     const before = (el as any)._now.getTime();
     await vi.advanceTimersByTimeAsync(15000);
     expect((el as any)._now.getTime() - before).toBeGreaterThanOrEqual(15000);
+  });
+
+  it("two cards share the same now", async () => {
+    vi.setSystemTime(new Date("2026-12-09T08:00:07Z"));
+    const a = mk(vi.fn().mockResolvedValue(journey("A")));
+    await flush(a);
+    await vi.advanceTimersByTimeAsync(9000); // the second card mounts later
+    const b = mk(vi.fn().mockResolvedValue(journey("B")));
+    await flush(b);
+    expect((a as any)._now.getTime()).toBe((b as any)._now.getTime());
+    await vi.advanceTimersByTimeAsync(60000);
+    expect((a as any)._now.getTime()).toBe((b as any)._now.getTime());
+    expect((a as any)._now.toISOString()).toBe("2026-12-09T08:01:15.000Z");
   });
 
   it("duplicate ids poll once and stop on remove", async () => {

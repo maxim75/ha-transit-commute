@@ -14,6 +14,10 @@ export function ageSeconds(t: string | Date, now: Date): number {
   return Math.max(0, Math.floor(diff / 1000));
 }
 
+export function ageMinutes(t: string | Date, now: Date): number {
+  return Math.floor(ageSeconds(t, now) / 60);
+}
+
 function zoneOf(hass: HomeAssistant): string | undefined {
   return hass.locale?.time_zone === "server" ? hass.config?.time_zone : undefined;
 }

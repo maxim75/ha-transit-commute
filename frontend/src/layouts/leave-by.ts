@@ -24,6 +24,13 @@ export function isOptionCancelled(option: Option | null | undefined): boolean {
   return (option?.legs ?? []).some((l) => l && l.mode !== "walk" && l.is_cancelled === true);
 }
 
+// Whether an option's departure time is live: the first non-walk leg decides,
+// since `option.is_realtime` is true when any leg is live.
+export function optionDepartsLive(option: Option | null | undefined): boolean {
+  const first = (option?.legs ?? []).find((l) => l && l.mode !== "walk");
+  return first?.is_realtime === true;
+}
+
 export function renderLineBadge(
   mode: string,
   line: string | null | undefined,
@@ -62,7 +69,7 @@ export function renderOptionRow(
     ${option.departure
       ? html`<span>${minutesUntil(option.departure, now)} min</span>`
       : nothing}
-    ${renderLiveMark(!!option.is_realtime)}
+    ${renderLiveMark(optionDepartsLive(option))}
   </div>`;
 }
 
@@ -102,11 +109,11 @@ function renderFirst(o: Option, hass: HomeAssistant): TemplateResult {
     </span>
     ${cancelled
       ? html`<span class="cancelled-label" style="color:${COLORS.red}">${STRINGS.cancelled}</span>`
-      : renderLiveMark(!!o.is_realtime)}
+      : renderLiveMark(optionDepartsLive(o))}
   </div>`;
 }
 
-function renderDisruption(d: JourneyDetails): TemplateResult | typeof nothing {
+export function renderDisruption(d: JourneyDetails): TemplateResult | typeof nothing {
   const a = (d.alerts ?? []).find((x) => x?.counts);
   if (!a) return nothing;
   const impact = d.impact_minutes != null ? html` +${d.impact_minutes} min` : nothing;

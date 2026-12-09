@@ -135,6 +135,15 @@ describe("editor states", () => {
     expect(last(events).detail.config.journeys).toEqual(["j3"]);
   });
 
+  it("shows placeholder, not the first journey, when none is chosen", async () => {
+    const { el, events } = await mk({ layout: "leave_by", journeys: [] });
+    expect(selected(el, "journey")).toBe("Select…");
+    expect(selected(el, "return")).toBe("None");
+    expect(events).toHaveLength(0);
+    const { el: none } = await mk({ layout: "leave_by" });
+    expect(selected(none, "journey")).toBe("Select…");
+  });
+
   it("shows stale board placeholder", async () => {
     const { el } = await mk({ layout: "board", board: "gone" });
     expect(selected(el, "board")).toBe("Select…");

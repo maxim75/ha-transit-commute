@@ -122,7 +122,7 @@ export class TransitCommuteCardEditor extends LitElement {
         ${this._error ? html`<div class="err">${this._error}</div>` : nothing}${this._style()}`;
     }
     const journeys = this._journeys();
-    const first = c.journeys?.[0] ?? journeys[0]?.subentry_id;
+    const first = c.journeys?.[0];
     const ret = c.journeys?.[1];
     const retItems = journeys.filter((i) => i.subentry_id !== first);
     const isBoard = c.layout === "board";

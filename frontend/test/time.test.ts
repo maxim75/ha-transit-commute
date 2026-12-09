@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageSeconds, formatClock, minutesUntil, nextActiveLabel } from "../src/time";
+import { ageMinutes, ageSeconds, formatClock, minutesUntil, nextActiveLabel } from "../src/time";
 import type { HomeAssistant } from "../src/types";
 
 const hass = (tz: string, fmt = "24", loc = "server"): HomeAssistant =>
@@ -14,6 +14,14 @@ describe("time", () => {
     const now = new Date("2026-12-10T10:00:00Z");
     expect(minutesUntil("2026-12-10T10:07:59Z", now)).toBe(7);
     expect(minutesUntil(new Date("2026-12-10T09:59:30Z"), now)).toBe(0);
+  });
+
+  it("ageMinutes floors whole minutes and clamps", () => {
+    const now = new Date("2026-12-10T10:02:59Z");
+    expect(ageMinutes("2026-12-10T10:00:00Z", now)).toBe(2);
+    expect(ageMinutes("2026-12-10T10:01:59Z", now)).toBe(1);
+    expect(ageMinutes("2026-12-10T10:05:00Z", now)).toBe(0);
+    expect(ageMinutes("not a time", now)).toBe(0);
   });
 
   it("ageSeconds floors", () => {

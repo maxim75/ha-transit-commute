@@ -4,9 +4,9 @@ import { makeProjector, nearestIndex, splitRoute } from "../geometry";
 import type { LatLon, Range, XY } from "../geometry";
 import { STRINGS } from "../strings";
 import { COLORS } from "../styles";
-import { ageSeconds, formatClock, minutesUntil } from "../time";
+import { ageMinutes, ageSeconds, formatClock, minutesUntil } from "../time";
 import type { HomeAssistant, JourneyDetails, Tracking, Vehicle } from "../types";
-import { renderHeader, renderInactive, renderNoOptions } from "./leave-by";
+import { isOptionCancelled, renderHeader, renderInactive, renderNoOptions } from "./leave-by";
 
 const W = 320;
 const H = 180;
@@ -17,18 +17,30 @@ const STALE_AFTER_S = 180;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-function answerText(d: JourneyDetails, now: Date, hass: HomeAssistant): string | null {
+type Answer = { text: string; cancelled: boolean } | null;
+
+function answerText(d: JourneyDetails, now: Date, hass: HomeAssistant): Answer {
   const t = d.tracking;
   if (t?.boarded) {
-    return t.arrival
+    const text = t.arrival
       ? `${STRINGS.onBoard} · ${STRINGS.arrive} ${formatClock(t.arrival, hass)}`
       : STRINGS.onBoard;
+    return { text, cancelled: false };
   }
-  const first = (d.options ?? []).find((o) => o?.departure);
-  const dep = t?.departure ?? first?.departure ?? null;
+  const options = (d.options ?? []).filter(Boolean);
+  let dep: string | null;
+  if (t) {
+    // The tracked trip is the one actually running.
+    dep = t.departure ?? options.find((o) => o.departure)?.departure ?? null;
+  } else {
+    const timed = options.filter((o) => o.departure);
+    if (isOptionCancelled(options[0])) return { text: STRINGS.cancelled, cancelled: true };
+    dep = timed.find((o) => !isOptionCancelled(o))?.departure ?? null;
+    if (!dep && timed.length > 0) return { text: STRINGS.cancelled, cancelled: true };
+  }
   if (!dep) return null;
   const stops = t && isNum(t.stops_away) ? ` · ${t.stops_away} ${STRINGS.stopsAway}` : "";
-  return `${minutesUntil(dep, now)} min${stops}`;
+  return { text: `${minutesUntil(dep, now)} min${stops}`, cancelled: false };
 }
 
 function renderAnswer(
@@ -36,10 +48,11 @@ function renderAnswer(
   now: Date,
   hass: HomeAssistant,
 ): TemplateResult {
-  const text = answerText(d, now, hass);
-  return text
-    ? html`<div class="answer leave-main">${text}</div>`
-    : renderNoOptions(d, now, hass);
+  const answer = answerText(d, now, hass);
+  if (!answer) return renderNoOptions(d, now, hass);
+  return answer.cancelled
+    ? html`<div class="answer leave-main" style="color:${COLORS.red}">${answer.text}</div>`
+    : html`<div class="answer leave-main">${answer.text}</div>`;
 }
 
 const note = (text: string) => html`<div class="message map-note">${text}</div>`;
@@ -79,7 +92,7 @@ function gpsChip(
   }
   if (age >= GREY_AFTER_S) {
     return {
-      chip: html`<span class="gps-chip" style="color:${COLORS.grey}">${STRINGS.gps} ${Math.floor(age / 60)} ${STRINGS.minAgo}</span>`,
+      chip: html`<span class="gps-chip" style="color:${COLORS.grey}">${STRINGS.gps} ${ageMinutes(v.updated, now)} ${STRINGS.minAgo}</span>`,
       stale: false,
     };
   }

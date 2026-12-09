@@ -100,4 +100,17 @@ describe("journey layout", () => {
     const g = Array.from(el.querySelectorAll(".strip .seg")).map((s) => (s as HTMLElement).style.flexGrow);
     expect(g).toEqual(["1", "1"]);
   });
+
+  it("shows the counted disruption like leave-by", () => {
+    const alerts = [
+      { id: "1", title: "Lift out", url: "", priority: "low", counts: false },
+      { id: "2", title: "Signal failure", url: "", priority: "high", counts: true },
+    ];
+    const el = draw(details([opt([leg("train", 5, 20)])], { alerts, impact_minutes: 7 }));
+    const dis = el.querySelector(".disruption")!;
+    expect(txt(dis)).toContain("Signal failure");
+    expect(txt(dis)).toContain("+7 min");
+    expect(txt(el)).not.toContain("Lift out");
+    expect(draw(details([opt([leg("train", 5, 20)])])).querySelector(".disruption")).toBeNull();
+  });
 });

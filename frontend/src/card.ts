@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
+import { subscribeClock } from "./clock";
 import "./editor";
 import { renderBoard } from "./layouts/board";
 import { renderJourney } from "./layouts/journey";
@@ -27,7 +28,6 @@ interface SubState {
 
 const JOURNEY_POLL_MS = 20000;
 const BOARD_POLL_MS = 30000;
-const TICK_MS = 15000;
 
 const SIZES: Record<string, number> = { leave_by: 3, journey: 4, board: 4, map: 6 };
 
@@ -47,7 +47,7 @@ export class TransitCommuteCard extends LitElement {
   @state() private _showJourney = false;
 
   private _pollers = new Map<string, DetailsPoller<Details>>();
-  private _tickTimer?: ReturnType<typeof setInterval>;
+  private _unsubscribeClock?: () => void;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -81,9 +81,9 @@ export class TransitCommuteCard extends LitElement {
     if (!this.isConnected || !this.hass || !this._config) return;
     this._stopPolling();
     const interval = this._config.layout === "board" ? BOARD_POLL_MS : JOURNEY_POLL_MS;
-    this._now = new Date();
-    this._tickStart();
-    document.addEventListener("visibilitychange", this._onVisibility);
+    this._unsubscribeClock = subscribeClock((now) => {
+      this._now = now;
+    });
     for (const id of this._ids()) {
       const poller = new DetailsPoller<Details>(
         () =>
@@ -104,26 +104,11 @@ export class TransitCommuteCard extends LitElement {
     }
   }
 
-  private _tickStart(): void {
-    if (this._tickTimer !== undefined) clearInterval(this._tickTimer);
-    this._tickTimer = setInterval(() => {
-      if (document.visibilityState === "visible") this._now = new Date();
-    }, TICK_MS);
-  }
-
-  private _onVisibility = (): void => {
-    if (document.visibilityState === "visible") {
-      this._now = new Date();
-      this._tickStart();
-    }
-  };
-
   private _stopPolling(): void {
-    document.removeEventListener("visibilitychange", this._onVisibility);
     for (const p of this._pollers.values()) p.stop();
     this._pollers.clear();
-    if (this._tickTimer !== undefined) clearInterval(this._tickTimer);
-    this._tickTimer = undefined;
+    this._unsubscribeClock?.();
+    this._unsubscribeClock = undefined;
   }
 
   setConfig(config: CardConfig): void {

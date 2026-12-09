@@ -6,6 +6,7 @@ import { COLORS } from "../styles";
 import { formatClock } from "../time";
 import type { HomeAssistant, JourneyDetails, Leg, Option } from "../types";
 import {
+  renderDisruption,
   renderHeader,
   renderLineBadge,
   renderLiveMark,
@@ -107,5 +108,6 @@ export function renderJourney(
   const transit = (first.legs ?? []).filter((l) => l && l.mode !== "walk");
   return html`${header}${renderStrip(first, d.min_transfer_minutes ?? 0)}
     ${transit.map((l) => renderLegRow(l, hass))}
-    ${options.slice(1, 3).map((o) => renderOptionRow(o, now, hass))}`;
+    ${options.slice(1, 3).map((o) => renderOptionRow(o, now, hass))}
+    ${renderDisruption(d)}`;
 }

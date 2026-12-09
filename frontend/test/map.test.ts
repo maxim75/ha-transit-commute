@@ -214,6 +214,39 @@ describe("map layout", () => {
   });
 });
 
+describe("map answer with cancellations", () => {
+  const legs = (cancelled: boolean) => [
+    { mode: "bus", line: "333", is_realtime: true, is_cancelled: cancelled },
+  ];
+  const opt = (min: number, cancelled: boolean) => ({
+    departure: at(min), arrival: at(min + 20), is_realtime: true, legs: legs(cancelled),
+  });
+
+  it("first option cancelled and no tracking shows Cancelled in red", () => {
+    const el = draw(details({ tracking: null, options: [opt(6, true), opt(12, false)] }));
+    const answer = el.querySelector(".answer") as HTMLElement;
+    expect(txt(answer).trim()).toBe("Cancelled");
+    expect(answer.getAttribute("style")).toContain("#d7263d");
+    expect(txt(answer)).not.toContain("min");
+  });
+
+  it("skips cancelled options when counting down without tracking", () => {
+    const noDep = { departure: null, arrival: null, is_realtime: false, legs: legs(false) };
+    const el = draw(details({ tracking: null, options: [noDep, opt(6, true), opt(12, false)] }));
+    expect(txt(el.querySelector(".answer")!).trim()).toBe("12 min");
+  });
+
+  it("all options cancelled and no tracking never counts down", () => {
+    const el = draw(details({ tracking: null, options: [opt(6, true)] }));
+    expect(txt(el.querySelector(".answer")!).trim()).toBe("Cancelled");
+  });
+
+  it("tracking wins over a cancelled first option", () => {
+    const el = draw(details({ options: [opt(4, true)] }));
+    expect(txt(el.querySelector(".answer")!)).toContain("6 min · 3 stops away");
+  });
+});
+
 describe("map card", () => {
   beforeEach(() => {
     vi.useFakeTimers();
