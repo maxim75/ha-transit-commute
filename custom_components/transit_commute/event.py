@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from datetime import date
 from typing import Any
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_JOURNEY
 from .coordinator import JourneyCoordinator, JourneySnapshot
@@ -28,13 +31,22 @@ EVENT_TYPES = [
 
 
 def journey_events(
-    prev: JourneySnapshot | None, new: JourneySnapshot, *, muted: bool
+    prev: JourneySnapshot | None,
+    new: JourneySnapshot,
+    *,
+    muted: bool,
+    seen_today: Collection[str] = (),
 ) -> list[tuple[str, dict[str, Any]]]:
     """Events for the change from one snapshot to the next.
 
     The first snapshot is only a baseline. Muting drops the disruption
     events; delays, cancellations and connection risk always fire.
     ``delayed`` fires only on the transition into LATE, not while it persists.
+
+    Disruptions are compared only while the journey stays active: going
+    inactive clears the alerts but doesn't end the disruption. On
+    activation, alerts not in ``seen_today`` (ids already seen while active
+    today) start a disruption.
     """
     if prev is None:
         return []
@@ -46,22 +58,23 @@ def journey_events(
             events.append(("cancelled", {}))
     if new.connection_risk and not prev.connection_risk:
         events.append(("connection_at_risk", {}))
-    if not muted:
-        known = {alert.id for alert in prev.alerts}
-        events.extend(
-            (
-                "disruption_started",
-                {
-                    "alert_id": alert.id,
-                    "title": alert.title,
-                    "impact_minutes": new.impact_minutes,
-                },
-            )
-            for alert in new.alerts
-            if alert.id not in known
+    if muted or not new.active:
+        return events
+    known = {alert.id for alert in prev.alerts} if prev.active else set(seen_today)
+    events.extend(
+        (
+            "disruption_started",
+            {
+                "alert_id": alert.id,
+                "title": alert.title,
+                "impact_minutes": new.impact_minutes,
+            },
         )
-        if prev.alerts and not new.alerts:
-            events.append(("disruption_ended", {}))
+        for alert in new.alerts
+        if alert.id not in known
+    )
+    if prev.active and prev.alerts and not new.alerts:
+        events.append(("disruption_ended", {}))
     return events
 
 
@@ -89,11 +102,27 @@ class JourneyUpdateEvent(TransitCommuteEntity[JourneyCoordinator], EventEntity):
         super().__init__(coordinator, coordinator.subentry_id, title, "update")
         # The snapshot present when the entity is added is the baseline.
         self._previous: JourneySnapshot | None = coordinator.data
+        # Counting alerts seen while active today, muted or not: a journey
+        # that goes inactive and back doesn't announce them again.
+        self._seen_on: date = dt_util.now().date()
+        self._seen: set[str] = set()
+        self._remember(coordinator.data)
+
+    def _remember(self, snapshot: JourneySnapshot | None) -> None:
+        today = dt_util.now().date()
+        if today != self._seen_on:
+            self._seen_on, self._seen = today, set()
+        if snapshot is not None and snapshot.active:
+            self._seen.update(alert.id for alert in snapshot.alerts)
 
     @callback
     def _handle_coordinator_update(self) -> None:
         new = self.coordinator.data
-        for event_type, data in journey_events(self._previous, new, muted=self.coordinator.muted):
+        self._remember(None)  # forget yesterday's alerts first
+        for event_type, data in journey_events(
+            self._previous, new, muted=self.coordinator.muted, seen_today=self._seen
+        ):
             self._trigger_event(event_type, data)
+        self._remember(new)
         self._previous = new
         self.async_write_ha_state()

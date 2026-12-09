@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import State
+from homeassistant.core import Event, State, callback
 from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
     mock_restore_cache,
@@ -16,6 +16,24 @@ from custom_components.transit_commute.event import journey_events
 from custom_components.transit_commute.planning import Status
 from custom_components.transit_commute.providers import ProviderConnectionError
 from tests.helpers import T, bus, make_alert, setup_journey, snap
+
+EVENT_ID = "event.home_to_work_update"
+
+
+def _record_events(hass) -> list[str]:
+    """Collect the event types the update entity fires."""
+    fired: list[str] = []
+
+    @callback
+    def _changed(event: Event) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if new is None or new.state == "unknown":
+            return
+        if old is None or old.state != new.state:
+            fired.append(new.attributes["event_type"])
+
+    hass.bus.async_listen("state_changed", _changed)
+    return fired
 
 
 @pytest.fixture(autouse=True)
@@ -48,6 +66,22 @@ def test_disruption_started_per_new_alert_and_ended():
         ("disruption_started", {"alert_id": "a2", "title": "Closed", "impact_minutes": 7})
     ]
     assert journey_events(one, snap(), muted=False) == [("disruption_ended", {})]
+
+
+def test_going_inactive_does_not_end_disruption():
+    inactive = snap(active=False, status=Status.INACTIVE, delay_minutes=None)
+    assert journey_events(snap(alerts=(make_alert("a1"),)), inactive, muted=False) == []
+
+
+def test_activation_starts_disruption_unless_seen_today():
+    inactive = snap(active=False, status=Status.INACTIVE, delay_minutes=None)
+    active = snap(alerts=(make_alert("a1", "Closed"),), impact_minutes=4)
+    started = ("disruption_started", {"alert_id": "a1", "title": "Closed", "impact_minutes": 4})
+    assert journey_events(inactive, active, muted=False) == [started]
+    assert journey_events(inactive, active, muted=False, seen_today={"a1"}) == []
+    assert journey_events(inactive, active, muted=True) == []
+    # While active, only the previous snapshot's alerts count as known.
+    assert journey_events(snap(), active, muted=False, seen_today={"a1"}) == [started]
 
 
 def test_muted_drops_only_disruption_events():
@@ -162,3 +196,43 @@ async def test_mute_survives_reload(hass, fake_provider, freezer):
     assert new_coordinator is not coordinator
     assert hass.states.get(entity_id).state == STATE_ON
     assert new_coordinator.muted is True
+
+
+async def test_window_end_does_not_end_disruption(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T09:25:00+11:00")
+    fake_provider.options = [bus(T(9, 35), T(9, 50))]
+    fake_provider.alerts = [make_alert("a1", line_ids=("nsw:74440",))]
+    coordinator = await setup_journey(hass, fake_provider)
+    assert coordinator.data.alerts  # the baseline is disrupted
+    fired = _record_events(hass)
+
+    freezer.move_to("2026-12-09T09:31:00+11:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.data.status is Status.INACTIVE
+    assert fired == []
+    assert hass.states.get(EVENT_ID).state == "unknown"
+
+
+async def test_reactivation_announces_an_alert_once_a_day(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    coordinator = await setup_journey(hass, fake_provider)
+    fired = _record_events(hass)
+    alert = make_alert("a1")
+    inactive = snap(active=False, status=Status.INACTIVE, delay_minutes=None)
+
+    async def _push(snapshot) -> None:
+        freezer.tick(timedelta(seconds=60))
+        coordinator.async_set_updated_data(snapshot)
+        await hass.async_block_till_done()
+
+    await _push(snap(alerts=(alert,)))
+    assert fired == ["disruption_started"]
+    await _push(inactive)
+    await _push(snap(alerts=(alert,)))
+    assert fired == ["disruption_started"]  # not again the same day
+
+    freezer.move_to("2026-12-10T08:00:00+11:00")
+    await _push(inactive)
+    await _push(snap(alerts=(alert,)))
+    assert fired == ["disruption_started", "disruption_started"]
