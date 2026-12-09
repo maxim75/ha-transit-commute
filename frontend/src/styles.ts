@@ -39,4 +39,55 @@ export const cardStyles = css`
     font-size: 12px;
     margin: 4px 4px 4px 0;
   }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .leave-main {
+    font-size: 22px;
+    font-weight: 500;
+    margin-top: 8px;
+  }
+  .sub {
+    color: var(--secondary-text-color);
+    font-size: 12px;
+  }
+  .option-main {
+    margin-top: 8px;
+  }
+  .option-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .badge {
+    display: inline-block;
+    color: #fff;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 12px;
+    font-weight: 500;
+    margin-right: 4px;
+  }
+  .live-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2fa84f;
+    margin-left: 6px;
+  }
+  .scheduled {
+    color: #8a94a6;
+    font-size: 12px;
+    margin-left: 6px;
+  }
+  .disruption {
+    margin-top: 8px;
+    color: #e8731b;
+    font-size: 13px;
+  }
 `;

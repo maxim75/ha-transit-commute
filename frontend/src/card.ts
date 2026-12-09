@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
-import { statusChip } from "./labels";
+import { renderLeaveBy } from "./layouts/leave-by";
 import { pickJourney } from "./pick";
 import { DetailsPoller } from "./poller";
 import { STRINGS } from "./strings";
@@ -163,10 +163,8 @@ export class TransitCommuteCard extends LitElement {
     return document.createElement("transit-commute-card-editor");
   }
 
-  private _renderJourney(d: JourneyDetails, _now: Date, _hass: HomeAssistant): TemplateResult {
-    const chip = statusChip(d.status, d.delay_minutes);
-    return html`<div class="title">${d.name}</div>
-      <span class="chip" style="background:${chip.color}">${chip.label}</span>`;
+  private _renderJourney(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {
+    return renderLeaveBy(d, now, hass);
   }
 
   private _renderBoard(d: BoardDetails, _now: Date, _hass: HomeAssistant): TemplateResult {

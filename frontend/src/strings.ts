@@ -9,6 +9,13 @@ export const STRINGS = {
   connectionLost: "Connection lost",
   scheduled: "scheduled",
   cancelled: "Cancelled",
+  leaveIn: "Leave in",
+  run: "Run",
+  fromLocation: "from your location",
+  next: "Next:",
+  noUpcoming: "No upcoming window",
+  noServices: "No services found",
+  live: "live",
 } as const;
 
 export const OCCUPANCY: Record<string, string> = {
