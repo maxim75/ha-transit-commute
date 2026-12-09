@@ -167,7 +167,8 @@
         "query_required": "Enter a stop name or choose a place to search near."
       },
       "abort": {
-        "reconfigure_successful": "Settings updated."
+        "reconfigure_successful": "Settings updated.",
+        "entry_not_loaded": "The integration is not loaded. Try again once it has started."
       }
     }
   },

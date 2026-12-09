@@ -400,6 +400,27 @@ async def test_return_aborts_when_entry_not_loaded(hass, loaded_entry, fake_prov
     assert not _journeys(loaded_entry)
 
 
+@pytest.mark.parametrize("subentry_type", ["journey", "stop_board"])
+async def test_first_step_aborts_when_entry_not_loaded(
+    hass, loaded_entry, fake_provider, subentry_type
+):
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    r = await start_flow(hass, loaded_entry, subentry_type)
+    assert r["type"] is FlowResultType.ABORT
+    assert r["reason"] == "entry_not_loaded"
+
+
+async def test_reconfigure_aborts_when_entry_not_loaded(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    await hass.config_entries.async_unload(entry.entry_id)
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    assert r["type"] is FlowResultType.ABORT
+    assert r["reason"] == "entry_not_loaded"
+
+
 async def test_default_walk_tolerates_bad_home_and_caps(hass, loaded_entry, fake_provider):
     hass.states.async_set("zone.home", "0", {"latitude": "bad", "longitude": 151.2})
     fake_provider.stops = [RAILWAY, TOWN_HALL]

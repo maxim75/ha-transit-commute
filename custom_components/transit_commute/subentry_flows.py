@@ -110,6 +110,11 @@ class _StopSubentryFlow(ConfigSubentryFlow):
         entry: TransitCommuteConfigEntry = self._get_entry()  # type: ignore[assignment]
         return entry.runtime_data.provider
 
+    def _entry_loaded(self) -> bool:
+        """Whether the API-key entry is set up, so its provider can be used."""
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        return entry is not None and entry.state is ConfigEntryState.LOADED
+
     def _home_state(self):
         return self.hass.states.get(HOME)
 
@@ -186,6 +191,8 @@ class JourneySubentryFlow(_StopSubentryFlow):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Search for the origin."""
+        if not self._entry_loaded():
+            return self.async_abort(reason="entry_not_loaded")
         errors: dict[str, str] = {}
         if user_input is not None:
             places, error = await self._search(user_input)
@@ -394,11 +401,10 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "direction": "return",
                     "pair_id": pair_id,
                 }
-                entry = self.hass.config_entries.async_get_entry(self._entry_id)
-                if entry is None or entry.state is not ConfigEntryState.LOADED:
+                if not self._entry_loaded():
                     return self.async_abort(reason="entry_not_loaded")
                 self.hass.config_entries.async_add_subentry(
-                    entry,
+                    self._get_entry(),
                     ConfigSubentry(
                         data=MappingProxyType(back),
                         subentry_type=SUBENTRY_JOURNEY,
@@ -438,6 +444,8 @@ class JourneySubentryFlow(_StopSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Edit details and lines; stops cannot be changed."""
+        if not self._entry_loaded():
+            return self.async_abort(reason="entry_not_loaded")
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         stored = JourneyConfig.from_data(subentry.data)
@@ -501,6 +509,8 @@ class StopBoardSubentryFlow(_StopSubentryFlow):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Search for the stop."""
+        if not self._entry_loaded():
+            return self.async_abort(reason="entry_not_loaded")
         errors: dict[str, str] = {}
         if user_input is not None:
             places, error = await self._search(user_input)
@@ -568,6 +578,8 @@ class StopBoardSubentryFlow(_StopSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Edit the name and lines."""
+        if not self._entry_loaded():
+            return self.async_abort(reason="entry_not_loaded")
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         stored = StopBoardConfig.from_data(subentry.data)

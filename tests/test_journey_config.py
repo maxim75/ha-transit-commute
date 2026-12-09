@@ -2,6 +2,7 @@
 
 from datetime import time
 
+from custom_components.transit_commute.const import DEFAULT_MIN_TRANSFER_MIN
 from custom_components.transit_commute.journey_config import JourneyConfig, StopBoardConfig
 from custom_components.transit_commute.models import Place
 from tests.helpers import JOURNEY_DATA
@@ -27,3 +28,28 @@ def test_stop_board_round_trip():
     assert cfg.lines == frozenset({"a", "b"})
     assert cfg.to_data()["lines"] == ["a", "b"]
     assert StopBoardConfig.from_data(cfg.to_data()) == cfg
+
+
+def test_journey_config_tolerates_missing_optional_keys():
+    minimal = {
+        k: JOURNEY_DATA[k]
+        for k in (
+            "name",
+            "origin",
+            "destination",
+            "walk_minutes",
+            "days",
+            "window_start",
+            "window_end",
+        )
+    }
+    cfg = JourneyConfig.from_data(minimal)
+    assert cfg.allowed_lines == frozenset()
+    assert cfg.min_transfer_minutes == DEFAULT_MIN_TRANSFER_MIN
+    assert (cfg.owner, cfg.start_zone, cfg.pair_id) == (None, None, None)
+    assert cfg.direction == "outbound"
+
+
+def test_stop_board_tolerates_missing_lines():
+    cfg = StopBoardConfig.from_data({"name": "Central", "stop": Place("1", "Central").to_dict()})
+    assert cfg.lines == frozenset()

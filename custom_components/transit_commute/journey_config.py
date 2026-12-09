@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import time
 from typing import Any, Literal, cast
 
+from .const import DEFAULT_MIN_TRANSFER_MIN
 from .models import Place
 from .schedule import WEEKDAYS, Window
 
@@ -29,14 +30,14 @@ class JourneyConfig:
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> JourneyConfig:
-        """Build from sub-entry data."""
+        """Build from sub-entry data; optional keys may be missing."""
         return cls(
             name=data["name"],
             origin=Place.from_dict(data["origin"]),
             destination=Place.from_dict(data["destination"]),
-            allowed_lines=frozenset(data["allowed_lines"]),
+            allowed_lines=frozenset(data.get("allowed_lines") or ()),
             walk_minutes=int(data["walk_minutes"]),
-            min_transfer_minutes=int(data["min_transfer_minutes"]),
+            min_transfer_minutes=int(data.get("min_transfer_minutes", DEFAULT_MIN_TRANSFER_MIN)),
             window=Window(
                 days=frozenset(data["days"]),
                 start=time.fromisoformat(data["window_start"]),
@@ -44,7 +45,7 @@ class JourneyConfig:
             ),
             owner=data.get("owner"),
             start_zone=data.get("start_zone"),
-            direction=cast(Literal["outbound", "return"], data["direction"]),
+            direction=cast(Literal["outbound", "return"], data.get("direction", "outbound")),
             pair_id=data.get("pair_id"),
         )
 
@@ -77,11 +78,11 @@ class StopBoardConfig:
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> StopBoardConfig:
-        """Build from sub-entry data."""
+        """Build from sub-entry data; optional keys may be missing."""
         return cls(
             name=data["name"],
             stop=Place.from_dict(data["stop"]),
-            lines=frozenset(data["lines"]),
+            lines=frozenset(data.get("lines") or ()),
         )
 
     def to_data(self) -> dict[str, Any]:

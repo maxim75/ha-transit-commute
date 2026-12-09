@@ -32,7 +32,7 @@ On the integration's page, use **Add journey** or **Add stop board**.
 - **Return trip**: tick "add return trip" while adding a journey. It creates the reverse journey with its own name, walk time and window, linked to the first one.
 - **Stop board**: pick a stop and optionally filter by line. A board polls only while a dashboard card is showing it, or while an active journey starts at that stop.
 
-Changing a journey's details or lines is done from its options. To change its stops, delete it and add a new one.
+To change a journey's details or lines, use **Reconfigure** on the journey (or stop board) under the integration's entry. Leaving every line ticked means no line filter, so lines added later count too. A return trip starts with all lines; narrow it with **Reconfigure**. To change a journey's stops, delete it and add a new one.
 
 ## Entities
 
@@ -69,6 +69,8 @@ data:
   arrive_by: false                  # optional
 response_variable: trip
 ```
+
+A numeric `origin` or `destination` is used as a stop ID as-is, without a lookup, so its name in the response is the ID itself.
 
 ## Privacy
 

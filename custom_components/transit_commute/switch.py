@@ -47,6 +47,11 @@ class MuteSwitch(TransitCommuteEntity[JourneyCoordinator], SwitchEntity, Restore
         self._muted_on: str | None = None
 
     @property
+    def available(self) -> bool:
+        """Always available, so the journey can be unmuted during an outage."""
+        return True
+
+    @property
     def is_on(self) -> bool:
         """Whether the journey is muted."""
         return self.coordinator.muted

@@ -236,3 +236,20 @@ async def test_reactivation_announces_an_alert_once_a_day(hass, fake_provider, f
     await _push(inactive)
     await _push(snap(alerts=(alert,)))
     assert fired == ["disruption_started", "disruption_started"]
+
+
+async def test_mute_switch_stays_available_during_outage(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    coordinator = await setup_journey(hass, fake_provider)
+    entity_id = "switch.home_to_work_mute_alerts"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+
+    coordinator.async_set_update_error(ProviderConnectionError("down"))
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_to_work_leave_by").state == "unavailable"
+    assert hass.states.get(entity_id).state == STATE_ON
+
+    await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
+    assert coordinator.muted is False
+    assert hass.states.get(entity_id).state == STATE_OFF
