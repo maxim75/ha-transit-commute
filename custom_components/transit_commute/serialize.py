@@ -134,7 +134,12 @@ def journey_details(
     outline: Outline | None = None,
     leg: Leg | None = None,
 ) -> dict[str, Any]:
-    """Everything the card shows for a journey."""
+    """Everything the card shows for a journey.
+
+    `tracking` is the live trip, if any. `outline` is the route to draw. `leg` is the
+    transit leg the outline belongs to (the tracked leg, else the first one); it gives
+    the origin for `origin_index` and is used as given.
+    """
     snap = coord.data
     config = coord.config
     return {
@@ -156,7 +161,7 @@ def journey_details(
         + [alert_dict(a, counts=False) for a in snap.info_alerts],
         "updated": _iso(snap.updated),
         "capabilities": _capabilities(capabilities),
-        "geometry": geometry_dict(outline, tracking.leg if tracking else leg),
+        "geometry": geometry_dict(outline, leg),
         "tracking": tracking_dict(tracking),
     }
 

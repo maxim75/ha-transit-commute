@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -26,6 +27,7 @@ from custom_components.transit_commute.models import (
     Mode,
     Place,
     RouteOutline,
+    StopPoint,
     TripOption,
     Vehicle,
 )
@@ -400,3 +402,44 @@ def snap(**overrides: Any) -> JourneySnapshot:
         "updated": T(8, 0),
     }
     return JourneySnapshot(**(fields | overrides))
+
+
+ORIGIN = Place("o", "Origin", -33.82, 151.0)
+DEST = Place("d", "Dest", -33.90, 151.0)
+
+
+def trip_leg(trip="2618621", dep=None, line="440", **kw):
+    dep = dep or T(8, 10)
+    leg = make_leg(
+        dep=dep, arr=dep + timedelta(minutes=20), line=line, origin=ORIGIN, destination=DEST, **kw
+    )
+    return replace(leg, realtime_trip_id=trip)
+
+
+def veh(trip="2618621", lat=-33.805, lon=151.0, updated=None):
+    return Vehicle(trip, "2459_422", lat, lon, 90.0, updated or T(8, 0))
+
+
+def vehicle_calls(provider):
+    return [c for c in provider.calls if c[0] == "async_vehicles"]
+
+
+async def start(hass, provider, *, journeys=1, leg=None, data=None, feeds=("buses",)):
+    provider.feeds = {"440": feeds}
+    provider.vehicles = {"buses": [veh()]}
+    base = data or JOURNEY_DATA
+    entry = await setup_entry(hass, [journey_subentry(base) for _ in range(journeys)])
+    for coord in entry.runtime_data.journeys.values():
+        coord.data = snap(options=(make_option(leg or trip_leg()),))
+    provider.calls.clear()
+    return entry
+
+
+def store_outline(entry):
+    stops = tuple(
+        StopPoint(i, i, lat, 151.0)
+        for i, lat in (("a", -33.80), ("b", -33.81), ("o", -33.82), ("d", -33.90))
+    )
+    entry.runtime_data.timetables._outlines["r"] = RouteOutline(
+        "r", "nsw:74440", {"s": ((-33.80, 151.0), (-33.90, 151.0))}, {"2618621": "s"}, {"s": stops}
+    )

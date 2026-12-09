@@ -35,7 +35,7 @@ async def websocket_details(
             tracking = data.vehicles.data.get(subentry_id) if data.vehicles.data else None
             outline = leg = None
             if tracking is not None:
-                outline = tracking.outline
+                outline, leg = tracking.outline, tracking.leg
             elif (
                 journey.data is not None
                 and journey.data.options

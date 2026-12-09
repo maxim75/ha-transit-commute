@@ -18,6 +18,8 @@ from tests.helpers import (
     setup_entry,
     setup_journey,
     snap,
+    start,
+    store_outline,
 )
 
 
@@ -147,8 +149,6 @@ async def _details(hass, client, sid):
 
 
 async def test_details_include_tracking_and_geometry(hass, hass_ws_client, fake_provider, freezer):
-    from tests.test_vehicles import start, store_outline
-
     client = await hass_ws_client(hass)
     freezer.move_to("2026-12-09T08:00:00+11:00")
     entry = await start(hass, fake_provider)
@@ -168,8 +168,6 @@ async def test_details_include_tracking_and_geometry(hass, hass_ws_client, fake_
 
 
 async def test_details_approximate_without_store(hass, hass_ws_client, fake_provider, freezer):
-    from tests.test_vehicles import start
-
     client = await hass_ws_client(hass)
     freezer.move_to("2026-12-09T08:00:00+11:00")
     entry = await start(hass, fake_provider)
@@ -181,8 +179,6 @@ async def test_details_approximate_without_store(hass, hass_ws_client, fake_prov
 
 
 async def test_details_inactive_has_no_tracking(hass, hass_ws_client, fake_provider, freezer):
-    from tests.test_vehicles import start
-
     client = await hass_ws_client(hass)
     freezer.move_to("2026-12-09T08:00:00+11:00")
     entry = await start(hass, fake_provider)

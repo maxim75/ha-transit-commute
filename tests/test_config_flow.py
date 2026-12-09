@@ -76,8 +76,11 @@ async def test_reauth_updates_key(hass, fake_provider):
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_API_KEY: "new"})
     assert r["type"] is FlowResultType.ABORT
     assert r["reason"] == "reauth_successful"
+    await hass.async_block_till_done()  # let the reload finish before the test ends
     assert entry.data[CONF_API_KEY] == "new"
     assert entry.unique_id == sha256(b"new").hexdigest()[:16]
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
 
 
 async def test_reauth_error_shows_form(hass, fake_provider):

@@ -21,6 +21,10 @@ from tests.helpers import (
     make_leg,
     setup_entry,
     setup_journey,
+    start,
+    store_outline,
+    veh,
+    vehicle_calls,
 )
 
 
@@ -218,7 +222,6 @@ async def test_vehicle_entities_unavailable_on_failed_update(hass, fake_provider
 
 async def test_vehicle_entities_keep_coordinator_polling(hass, fake_provider, freezer):
     from custom_components.transit_commute.const import VEHICLE_INTERVAL
-    from tests.test_vehicles import start, store_outline, veh, vehicle_calls
 
     freezer.move_to("2026-12-09T08:00:00+11:00")
     entry = await start(hass, fake_provider)
