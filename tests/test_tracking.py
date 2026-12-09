@@ -199,22 +199,24 @@ def test_reading_before_departure_does_not_count_after_it():
     assert trip.close_updates == 0
 
 
-def test_boarded_radius_boundary_inclusive():
+def test_boarded_radius_boundary_inclusive(monkeypatch):
+    from custom_components.transit_commute import tracking
     from custom_components.transit_commute.position import distance_m
 
     lat = -33.9 + 0.0013
     d = distance_m(-33.9, 151.0, lat, 151.0)
-    assert 140 < d < 150
-    trip = observe(
-        TrackedTrip(leg=leg(), trip_id="t1"), veh(T(8, 1), lat=lat), person(), None, T(8, 1)
-    )
-    assert trip.close_updates == 1
-    far = -33.9 + 0.0014
-    assert distance_m(-33.9, 151.0, far, 151.0) > 150
-    trip = observe(
-        TrackedTrip(leg=leg(), trip_id="t1"), veh(T(8, 1), lat=far), person(), None, T(8, 1)
-    )
-    assert trip.close_updates == 0
+    base = TrackedTrip(leg=leg(), trip_id="t1")
+    monkeypatch.setattr(tracking, "BOARDED_RADIUS_M", d)
+    assert observe(base, veh(T(8, 1), lat=lat), person(), None, T(8, 1)).close_updates == 1
+    monkeypatch.setattr(tracking, "BOARDED_RADIUS_M", d - 0.01)
+    assert observe(base, veh(T(8, 1), lat=lat), person(), None, T(8, 1)).close_updates == 0
+
+
+def test_inactive_snapshot_ends_unboarded_trip_before_departure():
+    prev = select_trip(None, snapshot_of(leg("t1")), T(7, 50))
+    inactive = snapshot_of(leg("t1"), active=False)
+    assert select_trip(prev, inactive, T(7, 59)) is None
+    assert select_trip(prev, inactive, T(8, 1)).trip_id == "t1"
 
 
 def test_new_trip_resets_and_same_id_keeps_state():

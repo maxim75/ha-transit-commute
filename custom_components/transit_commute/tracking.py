@@ -78,7 +78,8 @@ def select_trip(
                 return prev
         else:
             dep = prev.leg.departure
-            if dep is not None and now <= dep + DEPARTED_GRACE:
+            ended = now < dep and not snapshot.active if dep and snapshot else False
+            if dep is not None and now <= dep + DEPARTED_GRACE and not ended:
                 earlier = leg is not None and leg.departure is not None and leg.departure < dep
                 if not earlier:
                     return prev
