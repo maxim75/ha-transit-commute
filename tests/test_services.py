@@ -6,9 +6,9 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.transit_commute.const import DOMAIN
-from custom_components.transit_commute.models import Place
+from custom_components.transit_commute.models import Place, RouteOutline
 from custom_components.transit_commute.providers import ProviderConnectionError
-from tests.helpers import T, bus
+from tests.helpers import JOURNEY_DATA, T, bus, journey_subentry, setup_entry
 
 
 @pytest.fixture(autouse=True)
@@ -69,4 +69,26 @@ async def test_plan_trip_no_entry(hass, fake_provider):
     assert await async_setup_component(hass, DOMAIN, {})
     with pytest.raises(ServiceValidationError) as err:
         await _call(hass, {"origin": "1", "destination": "2"})
+    assert err.value.translation_key == "no_entry"
+
+
+async def test_refresh_timetables_service_forces(hass, fake_provider):
+    fake_provider.bundles = {"422": "buses"}
+    fake_provider.outlines = [RouteOutline("R", "nsw:74440", {}, {}, {})]
+    refs = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
+    await setup_entry(hass, [journey_subentry(JOURNEY_DATA | {"line_refs": refs})])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    fake_provider.calls.clear()
+    await hass.services.async_call(DOMAIN, "refresh_timetables", {}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    (fetch,) = [c for c in fake_provider.calls if c[0] == "async_fetch_bundle"]
+    assert fetch[2]["version"] is None
+
+
+async def test_refresh_timetables_without_entry_raises(hass):
+    from custom_components.transit_commute import async_setup
+
+    await async_setup(hass, {})
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "refresh_timetables", {}, blocking=True)
     assert err.value.translation_key == "no_entry"

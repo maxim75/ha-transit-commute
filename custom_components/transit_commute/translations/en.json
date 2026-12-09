@@ -282,6 +282,10 @@
           "description": "Which Transit Commute entry to use. Defaults to the first loaded one."
         }
       }
+    },
+    "refresh_timetables": {
+      "name": "Refresh route outlines",
+      "description": "Downloads the timetable bundles again now, even if they are fresh, to update the route outlines of your saved journeys. A bus bundle is large and can take minutes."
     }
   }
 }

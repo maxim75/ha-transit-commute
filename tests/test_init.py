@@ -1,5 +1,6 @@
 """Setup and unload of the integration."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -7,15 +8,18 @@ from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntry
 from homeassistant.const import CONF_API_KEY
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from tfnsw_trip_planner.exceptions import APIError, NetworkError
 
 from custom_components.transit_commute.const import DOMAIN
+from custom_components.transit_commute.models import RouteOutline
 from custom_components.transit_commute.providers import (
     ProviderAuthError,
     ProviderConnectionError,
     ProviderError,
 )
+from tests.helpers import JOURNEY_DATA, journey_subentry, setup_entry
 
 
 async def test_setup_and_unload(hass, fake_provider):
@@ -108,3 +112,103 @@ async def test_trip_planner_auth_failure_still_fails_flow(hass):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_API_KEY: "k"})
     assert r["errors"] == {"base": "invalid_auth"}
+
+
+LINE_REFS = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
+ROUTES_KEY = f"{DOMAIN}.e1.routes"
+OUTLINE = RouteOutline("R422a", "nsw:74440", {"S1": ((-33.0, 151.0), (-33.1, 151.1))}, {}, {})
+
+
+def _fetches(fake_provider):
+    return [c for c in fake_provider.calls if c[0] == "async_fetch_bundle"]
+
+
+def _journey_with_refs():
+    return journey_subentry(JOURNEY_DATA | {"line_refs": LINE_REFS})
+
+
+def _timetable_provider(fake_provider):
+    fake_provider.bundles = {"422": "buses"}
+    fake_provider.outlines = [OUTLINE]
+
+
+async def test_setup_refreshes_missing_outlines(hass, fake_provider):
+    _timetable_provider(fake_provider)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(_fetches(fake_provider)) == 1
+    assert entry.runtime_data.timetables.outlines_for("nsw:74440") == [OUTLINE]
+
+
+async def test_setup_does_not_refresh_when_fresh(hass, hass_storage, fake_provider):
+    _timetable_provider(fake_provider)
+    hass_storage[ROUTES_KEY] = {
+        "version": 1,
+        "key": ROUTES_KEY,
+        "data": {
+            "bundles": {
+                "buses": {
+                    "etag": "e1",
+                    "last_modified": None,
+                    "fetched": dt_util.utcnow().isoformat(),
+                    "lines": ["nsw:74440"],
+                }
+            },
+            "routes": {},
+        },
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "k"},
+        entry_id="e1",
+        subentries_data=[_journey_with_refs()],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _fetches(fake_provider) == []
+
+
+async def test_daily_check_refreshes_when_due(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    await setup_entry(hass, [_journey_with_refs()])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(_fetches(fake_provider)) == 1
+    freezer.tick(timedelta(days=7, minutes=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(_fetches(fake_provider)) == 2
+
+
+async def test_journey_removal_prunes_routes(hass, fake_provider):
+    _timetable_provider(fake_provider)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.timetables.outlines_for("nsw:74440")
+    (subentry_id,) = entry.subentries
+    hass.config_entries.async_remove_subentry(entry, subentry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.timetables.outlines_for("nsw:74440") == []
+
+
+async def test_remove_entry_deletes_store(hass, hass_storage, fake_provider):
+    _timetable_provider(fake_provider)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    key = f"{DOMAIN}.{entry.entry_id}.routes"
+    assert key in hass_storage
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"timetable_disk_space_{entry.entry_id}",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="timetable_disk_space",
+        translation_placeholders={"bundle": "buses"},
+    )
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, f"timetable_disk_space_{entry.entry_id}") is None
+    )

@@ -10,10 +10,18 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
-from .const import CAPABILITY_INTERVAL, DOMAIN, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
+from .const import (
+    CAPABILITY_INTERVAL,
+    DOMAIN,
+    SUBENTRY_JOURNEY,
+    SUBENTRY_STOP_BOARD,
+    TIMETABLE_CHECK_INTERVAL,
+)
 from .coordinator import (
     AlertsCoordinator,
     BoardCoordinator,
@@ -27,6 +35,7 @@ from .providers import ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
 from .services import async_register_services
+from .timetable import TimetableStore, async_remove_store
 from .websocket import async_register_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -97,6 +106,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         ),
         {},
         {},
+        None,  # type: ignore[arg-type]  # set below, once it can see `data`
+    )
+    data.timetables = TimetableStore(
+        hass,
+        entry,
+        provider,
+        lambda: [journey.config for journey in data.journeys.values()],
+        lambda: data.capabilities,
     )
     entry.runtime_data = data
     data.journeys = _build_journeys(hass, entry, data.alerts)
@@ -134,6 +151,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         )
     )
 
+    await data.timetables.async_load()
+    await data.timetables.async_prune()
+
+    def _refresh_timetables_if_due() -> None:
+        if data.timetables.due_bundles(dt_util.utcnow()):
+            entry.async_create_background_task(
+                hass, data.timetables.async_refresh(), "transit_commute timetables"
+            )
+
+    async def _async_timetable_check(_now: datetime) -> None:
+        _refresh_timetables_if_due()
+
+    _refresh_timetables_if_due()
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass,
+            _async_timetable_check,
+            TIMETABLE_CHECK_INTERVAL,
+            name="transit_commute timetable check",
+            cancel_on_shutdown=True,
+        )
+    )
+
     subentries = _subentry_state(entry)
 
     async def _async_entry_updated(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
@@ -152,5 +192,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TransitCommuteConfigEnt
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
-    """Remove the entry's repair issues."""
+    """Remove the entry's repair issues and stored route outlines."""
     async_delete_product_issues(hass, entry.entry_id)
+    ir.async_delete_issue(hass, DOMAIN, f"timetable_disk_space_{entry.entry_id}")
+    await async_remove_store(hass, entry.entry_id)

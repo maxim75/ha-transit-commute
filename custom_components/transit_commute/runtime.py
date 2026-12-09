@@ -12,6 +12,7 @@ from .providers import Provider
 
 if TYPE_CHECKING:
     from .coordinator import AlertsCoordinator, BoardCoordinator, JourneyCoordinator
+    from .timetable import TimetableStore
 
 
 @dataclass
@@ -26,6 +27,7 @@ class TransitCommuteData:
     alerts: AlertsCoordinator
     journeys: dict[str, JourneyCoordinator]
     boards: dict[str, BoardCoordinator]
+    timetables: TimetableStore
 
 
 type TransitCommuteConfigEntry = ConfigEntry[TransitCommuteData]

@@ -24,3 +24,5 @@ plan_trip:
       selector:
         config_entry:
           integration: transit_commute
+
+refresh_timetables:

@@ -72,6 +72,21 @@ response_variable: trip
 
 A numeric `origin` or `destination` is used as a stop ID as-is, without a lookup, so its name in the response is the ID itself.
 
+## Route outlines
+
+To draw the route and count stops on the map, the integration keeps the outline of every line your saved journeys use. It downloads the public timetable bundle for the line's mode (bus, train, ferry and so on) from Transport for NSW and stores only those lines' shapes and stop order, simplified.
+
+- **When:** when a journey with new lines is saved, and then weekly. Each weekly check is conditional, so an unchanged bundle is not downloaded again. The check runs in the background once a day and only downloads when a bundle is due.
+- **Size:** the bus bundle is large and can take several minutes on a Raspberry Pi. Journey updates keep running meanwhile.
+- **Disk:** a bundle is downloaded only if it would leave at least its own size free. If there is not enough free disk, a repair issue ("Not enough disk space for timetable") appears and clears after the next successful refresh. The outlines already stored are kept.
+- **On demand:** call `transit_commute.refresh_timetables` (no fields) to download the bundles again now. It returns at once and runs in the background.
+
+```yaml
+action: transit_commute.refresh_timetables
+```
+
+Without the `route_shapes` product on your key, nothing is downloaded.
+
 ## Privacy
 
 Your position stays in Home Assistant. Trip planning uses stop IDs only. The one call that sends coordinates is the optional "near" stop search during setup, and it sends coordinates rounded to three decimal places (about 100 m). Your API key is stored in the config entry and is never logged.

@@ -1,11 +1,11 @@
-"""The plan_trip response service."""
+"""The plan_trip and refresh_timetables services."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -17,6 +17,7 @@ from .providers import Provider, ProviderError
 from .serialize import option_dict, place_dict
 
 SERVICE_PLAN_TRIP = "plan_trip"
+SERVICE_REFRESH_TIMETABLES = "refresh_timetables"
 
 PLAN_TRIP_SCHEMA = vol.Schema(
     {
@@ -29,7 +30,7 @@ PLAN_TRIP_SCHEMA = vol.Schema(
 )
 
 
-def _provider(hass: HomeAssistant, entry_id: str | None) -> Provider:
+def _loaded_entries(hass: HomeAssistant, entry_id: str | None) -> list[ConfigEntry]:
     entries = [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
@@ -37,7 +38,11 @@ def _provider(hass: HomeAssistant, entry_id: str | None) -> Provider:
     ]
     if not entries:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_entry")
-    return entries[0].runtime_data.provider
+    return entries
+
+
+def _provider(hass: HomeAssistant, entry_id: str | None) -> Provider:
+    return _loaded_entries(hass, entry_id)[0].runtime_data.provider
 
 
 async def _resolve(provider: Provider, value: str) -> Place:
@@ -74,6 +79,16 @@ async def _async_plan_trip(call: ServiceCall) -> dict[str, Any]:
     }
 
 
+async def _async_refresh_timetables(call: ServiceCall) -> None:
+    """Force a timetable refresh for every loaded entry, in the background."""
+    for entry in _loaded_entries(call.hass, None):
+        entry.async_create_background_task(
+            call.hass,
+            entry.runtime_data.timetables.async_refresh(force=True),
+            "transit_commute timetables",
+        )
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the service."""
     hass.services.async_register(
@@ -83,3 +98,4 @@ def async_register_services(hass: HomeAssistant) -> None:
         schema=PLAN_TRIP_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.async_register(DOMAIN, SERVICE_REFRESH_TIMETABLES, _async_refresh_timetables)
