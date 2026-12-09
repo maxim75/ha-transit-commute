@@ -19,8 +19,8 @@ Requires Home Assistant 2026.10.0 or newer.
 | Product | What it enables |
 |---|---|
 | Trip Planner APIs | Required. Journeys, leave-by times, delays, stop boards, alerts. |
-| Public Transport - Realtime Vehicle Positions | Live vehicle tracking and the live map (coming later). |
-| Public Transport - Timetables - For Realtime | Route outlines on the map (coming later). |
+| Public Transport - Realtime Vehicle Positions | Live vehicle tracking, stops away and the live map. |
+| Public Transport - Timetables - For Realtime | Route outlines on the map. |
 
 Missing optional products never fail setup. The integration shows a repair notice, disables only the feature that needs them, and re-checks once a day.
 
@@ -47,11 +47,11 @@ Per journey:
 | `sensor.<j>_arrival` | timestamp | At the destination |
 | `sensor.<j>_delay` | duration (min) | Arrival delay against the timetable |
 | `sensor.<j>_status` | enum | `on_time`, `late`, `cancelled`, `disrupted`, `scheduled_only`, `no_service`, `inactive` |
-| `sensor.<j>_stops_away` | int | Coming later: tracked vehicle's stops before the origin |
+| `sensor.<j>_stops_away` | int | Stops the tracked vehicle is before the origin |
 | `binary_sensor.<j>_disruption` | problem | An alert touches this journey's stops or lines |
 | `binary_sensor.<j>_connection_risk` | problem | Interchange gap below the minimum transfer time |
-| `event.<j>_update` | event | `delayed`, `cancelled`, `connection_at_risk`, `disruption_started`, `disruption_ended` (`vehicle_approaching` and `boarded` come later) |
-| `device_tracker.<j>_vehicle` | GPS | Coming later: the tracked vehicle |
+| `event.<j>_update` | event | `delayed`, `cancelled`, `connection_at_risk`, `disruption_started`, `disruption_ended` (plus `vehicle_approaching` and `boarded`) |
+| `device_tracker.<j>_vehicle` | GPS | The tracked vehicle |
 | `switch.<j>_mute_alerts` | switch | Mutes disruption events until midnight |
 
 Per stop board: `sensor.<s>_next_departure` (timestamp of the next departure).
@@ -85,11 +85,13 @@ To draw the route and count stops on the map, the integration keeps the outline 
 action: transit_commute.refresh_timetables
 ```
 
+The `transit_commute/details` websocket command returns the outline as `geometry` and the live vehicle as `tracking`. Without a downloaded outline the card gets a straight line between the stops, marked `approximate`.
+
 Without the `route_shapes` product on your key, nothing is downloaded.
 
 ## Privacy
 
-Your position stays in Home Assistant. Trip planning uses stop IDs only. The one call that sends coordinates is the optional "near" stop search during setup, and it sends coordinates rounded to three decimal places (about 100 m). Your API key is stored in the config entry and is never logged.
+Your position stays in Home Assistant. Trip planning uses stop IDs only. The one call that sends coordinates is the optional "near" stop search during setup, and it sends coordinates rounded to three decimal places (about 100 m). Boarded detection compares your phone's GPS with the vehicle's position inside Home Assistant; your position is never sent to Transport for NSW. Your API key is stored in the config entry and is never logged.
 
 ## Attribution
 

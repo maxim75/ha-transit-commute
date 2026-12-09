@@ -17,6 +17,7 @@ from tests.helpers import (
     make_departure,
     setup_entry,
     setup_journey,
+    snap,
 )
 
 
@@ -138,3 +139,55 @@ async def test_details_not_found(hass, hass_ws_client, fake_provider, loaded_ent
     await client.send_json_auto_id({"type": "transit_commute/details", "subentry_id": "nope"})
     msg = await client.receive_json()
     assert msg["success"] is False and msg["error"]["code"] == "not_found"
+
+
+async def _details(hass, client, sid):
+    await client.send_json_auto_id({"type": "transit_commute/details", "subentry_id": sid})
+    return (await client.receive_json())["result"]
+
+
+async def test_details_include_tracking_and_geometry(hass, hass_ws_client, fake_provider, freezer):
+    from tests.test_vehicles import start, store_outline
+
+    client = await hass_ws_client(hass)
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    entry = await start(hass, fake_provider)
+    store_outline(entry)
+    await entry.runtime_data.vehicles.async_refresh()
+    (sid,) = entry.runtime_data.journeys
+    res = await _details(hass, client, sid)
+    tracking = res["tracking"]
+    assert tracking["trip_id"] == "2618621" and tracking["line"] == "440"
+    assert tracking["mode"] == "bus" and tracking["vehicle"]["latitude"] == -33.805
+    assert tracking["vehicle"]["updated"] == T(8, 0).isoformat() and tracking["others"] == []
+    assert tracking["stops_away"] == 1 and tracking["approaching"] and not tracking["boarded"]
+    assert tracking["departure"] == T(8, 10).isoformat()
+    geometry = res["geometry"]
+    assert geometry["approximate"] is False and geometry["origin_index"] == 2
+    assert len(geometry["points"]) == 2 and geometry["stops"][0]["id"] == "a"
+
+
+async def test_details_approximate_without_store(hass, hass_ws_client, fake_provider, freezer):
+    from tests.test_vehicles import start
+
+    client = await hass_ws_client(hass)
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    entry = await start(hass, fake_provider)
+    (sid,) = entry.runtime_data.journeys
+    res = await _details(hass, client, sid)
+    assert res["tracking"] is None
+    assert res["geometry"]["approximate"] is True and len(res["geometry"]["points"]) == 2
+    assert res["geometry"]["origin_index"] == 0
+
+
+async def test_details_inactive_has_no_tracking(hass, hass_ws_client, fake_provider, freezer):
+    from tests.test_vehicles import start
+
+    client = await hass_ws_client(hass)
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    entry = await start(hass, fake_provider)
+    for coord in entry.runtime_data.journeys.values():
+        coord.data = snap(active=False)  # real inactive snapshots carry no options
+    (sid,) = entry.runtime_data.journeys
+    res = await _details(hass, client, sid)
+    assert res["tracking"] is None and res["geometry"] is None

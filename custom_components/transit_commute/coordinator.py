@@ -28,9 +28,9 @@ from .const import (
     WINDOW_LEAD,
 )
 from .disruption import impact_minutes, journey_keys, split_alerts
-from .geometry import approximate_outline, pick_outline, stops_away
+from .geometry import Outline, approximate_outline, pick_outline, stops_away
 from .journey_config import JourneyConfig, StopBoardConfig
-from .models import Alert, Capability, Departure, LineRef, TripOption, Vehicle
+from .models import Alert, Capability, Departure, Leg, LineRef, TripOption, Vehicle
 from .planning import (
     Status,
     arrival_delay_minutes,
@@ -380,6 +380,15 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         return tuple(d for d in departures if not lines or d.line_id in lines)
 
 
+def leg_outline(leg: Leg, timetables: TimetableStore, trip_id: str | None) -> Outline | None:
+    """The route outline for a leg: its trip's shape, a line match, else a straight line."""
+    return pick_outline(
+        leg,
+        timetables.outline_for_trip(trip_id) if trip_id else None,
+        timetables.outlines_for(leg.line_id) if leg.line_id else [],
+    ) or approximate_outline(leg)
+
+
 class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
     """Follows each journey's next vehicle, calling a feed only when a trip needs it."""
 
@@ -436,11 +445,7 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
             leg = trip.leg
             vehicles = [v for feed in feeds_of[sid] for v in fetched.get(feed, ())]
             vehicle, others = match_vehicles(trip.trip_id, vehicles)
-            outline = pick_outline(
-                leg,
-                self._timetables.outline_for_trip(trip.trip_id),
-                self._timetables.outlines_for(leg.line_id) if leg.line_id else [],
-            ) or approximate_outline(leg)
+            outline = leg_outline(leg, self._timetables, trip.trip_id)
             away = None
             if vehicle is not None and outline is not None and not outline.approximate:
                 away = stops_away(outline.stops, leg.origin, vehicle.latitude, vehicle.longitude)

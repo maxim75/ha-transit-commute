@@ -7,7 +7,9 @@ from datetime import datetime
 from typing import Any
 
 from .coordinator import BoardCoordinator, JourneyCoordinator
-from .models import Alert, Capability, Departure, Leg, Place, TripOption
+from .geometry import Outline, origin_index
+from .models import Alert, Capability, Departure, Leg, Place, TripOption, Vehicle
+from .tracking import Tracking
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -81,8 +83,56 @@ def departure_dict(departure: Departure) -> dict[str, Any]:
     }
 
 
+def vehicle_dict(vehicle: Vehicle) -> dict[str, Any]:
+    """A vehicle position."""
+    return {
+        "latitude": vehicle.latitude,
+        "longitude": vehicle.longitude,
+        "bearing": vehicle.bearing,
+        "updated": _iso(vehicle.updated),
+    }
+
+
+def geometry_dict(outline: Outline | None, leg: Leg | None) -> dict[str, Any] | None:
+    """A route outline for the card, with where the person's stop sits in it."""
+    if outline is None or leg is None:
+        return None
+    return {
+        "approximate": outline.approximate,
+        "points": [[lat, lon] for lat, lon in outline.points],
+        "stops": [
+            {"id": s.id, "name": s.name, "latitude": s.latitude, "longitude": s.longitude}
+            for s in outline.stops
+        ],
+        "origin_index": origin_index(outline.stops, leg.origin),
+    }
+
+
+def tracking_dict(tracking: Tracking | None) -> dict[str, Any] | None:
+    """The live vehicle of a tracked trip."""
+    if tracking is None:
+        return None
+    leg = tracking.leg
+    return {
+        "trip_id": tracking.trip_id,
+        "line": leg.line,
+        "mode": leg.mode.value,
+        "departure": _iso(leg.departure),
+        "arrival": _iso(leg.arrival),
+        "vehicle": vehicle_dict(tracking.vehicle) if tracking.vehicle else None,
+        "others": [vehicle_dict(v) for v in tracking.others],
+        "stops_away": tracking.stops_away,
+        "approaching": tracking.approaching,
+        "boarded": tracking.boarded,
+    }
+
+
 def journey_details(
-    coord: JourneyCoordinator, capabilities: Iterable[Capability]
+    coord: JourneyCoordinator,
+    capabilities: Iterable[Capability],
+    tracking: Tracking | None = None,
+    outline: Outline | None = None,
+    leg: Leg | None = None,
 ) -> dict[str, Any]:
     """Everything the card shows for a journey."""
     snap = coord.data
@@ -106,7 +156,8 @@ def journey_details(
         + [alert_dict(a, counts=False) for a in snap.info_alerts],
         "updated": _iso(snap.updated),
         "capabilities": _capabilities(capabilities),
-        "geometry": None,
+        "geometry": geometry_dict(outline, tracking.leg if tracking else leg),
+        "tracking": tracking_dict(tracking),
     }
 
 

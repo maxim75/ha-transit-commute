@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .const import BOARD_INTERVAL, DOMAIN
+from .coordinator import leg_outline
 from .serialize import board_details, journey_details
 
 
@@ -31,7 +32,20 @@ async def websocket_details(
             continue
         data = entry.runtime_data
         if (journey := data.journeys.get(subentry_id)) is not None:
-            connection.send_result(msg["id"], journey_details(journey, data.capabilities))
+            tracking = data.vehicles.data.get(subentry_id) if data.vehicles.data else None
+            outline = leg = None
+            if tracking is not None:
+                outline = tracking.outline
+            elif (
+                journey.data is not None
+                and journey.data.options
+                and (legs := journey.data.options[0].transit_legs)
+            ):
+                leg = legs[0]
+                outline = leg_outline(leg, data.timetables, leg.realtime_trip_id)
+            connection.send_result(
+                msg["id"], journey_details(journey, data.capabilities, tracking, outline, leg)
+            )
             return
         if (board := data.boards.get(subentry_id)) is not None:
             board.mark_watched()
