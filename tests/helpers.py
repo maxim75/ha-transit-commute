@@ -441,5 +441,9 @@ def store_outline(entry):
         for i, lat in (("a", -33.80), ("b", -33.81), ("o", -33.82), ("d", -33.90))
     )
     entry.runtime_data.timetables._outlines["r"] = RouteOutline(
-        "r", "nsw:74440", {"s": ((-33.80, 151.0), (-33.90, 151.0))}, {"2618621": "s"}, {"s": stops}
+        "r",
+        frozenset({"nsw:74440"}),
+        {"s": ((-33.80, 151.0), (-33.90, 151.0))},
+        {"2618621": "s"},
+        {"s": stops},
     )

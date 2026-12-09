@@ -35,7 +35,7 @@ def offset(name: str, metres: float) -> tuple[float, float]:
 
 def outline(route_id: str, stops: tuple[StopPoint, ...]) -> RouteOutline:
     pts = tuple((s.latitude, s.longitude) for s in stops)
-    return RouteOutline(route_id, "nsw:1", {"s": pts}, {"t1": "s"}, {"s": stops})
+    return RouteOutline(route_id, frozenset({"nsw:1"}), {"s": pts}, {"t1": "s"}, {"s": stops})
 
 
 def test_stops_away_counts_stops_before_origin():
@@ -94,7 +94,7 @@ def test_pick_outline_missing_shape_falls_back_to_spatial():
         origin=Place("C", "C", STOPS[2].latitude, LON),
         destination=Place("D", "D", STOPS[3].latitude, LON),
     )
-    broken = RouteOutline("r", "nsw:1", {}, {"t1": "gone"}, {})
+    broken = RouteOutline("r", frozenset({"nsw:1"}), {}, {"t1": "gone"}, {})
     good = outline("fwd", STOPS)
     assert pick_outline(leg, (broken, "gone"), [good]).stops == STOPS
     assert pick_outline(leg, (broken, "gone"), []) is None

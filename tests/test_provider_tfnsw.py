@@ -321,7 +321,7 @@ async def test_read_outlines_matches_short_name(hass, tmp_path):
     out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [REF_422])
     assert {o.route_id for o in out} == {"R422a", "R422b"}
     o = next(o for o in out if o.route_id == "R422a")
-    assert o.line_id == "nsw:2459" and o.trip_shapes == {"t1": "S1"}
+    assert o.line_ids == {"nsw:2459"} and o.trip_shapes == {"t1": "S1"}
     assert [s.id for s in o.shape_stops["S1"]] == ["A", "B", "C"]
     assert len(o.shapes["S1"]) == 3 and isinstance(o.shapes["S1"][0], tuple)
 
@@ -331,7 +331,7 @@ async def test_read_outlines_metro_reads_every_route(hass, tmp_path):
     ref = LineRef(Mode.METRO, "M1 Metro North West & Bankstown Line", "nsw:M1")
     out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [ref])
     assert {o.route_id for o in out} == {"R422a", "R422b", "R10", "RM"}
-    assert {o.line_id for o in out} == {"nsw:M1"}
+    assert {o.line_ids for o in out} == {frozenset({"nsw:M1"})}
 
 
 async def test_read_outlines_no_match_is_empty(hass, tmp_path):
@@ -544,4 +544,12 @@ async def test_read_outlines_short_name_per_mode(hass, tmp_path, ref, route):
     p = TfnswProvider(hass, "k", client=MagicMock())
     out = await p.async_read_outlines(_multi_line_zip(tmp_path), [ref])
     assert [o.route_id for o in out] == [route]
-    assert out[0].line_id == ref.line_id
+    assert out[0].line_ids == {ref.line_id}
+
+
+async def test_read_outlines_route_keeps_every_matching_line(hass, tmp_path):
+    p = TfnswProvider(hass, "k", client=MagicMock())
+    variant = LineRef(Mode.BUS, "422", "nsw:9999")
+    out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [REF_422, variant])
+    o = next(o for o in out if o.route_id == "R422a")
+    assert o.line_ids == frozenset({"nsw:2459", "nsw:9999"})

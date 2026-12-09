@@ -127,7 +127,9 @@ async def test_trip_planner_auth_failure_still_fails_flow(hass):
 
 LINE_REFS = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
 ROUTES_KEY = f"{DOMAIN}.e1.routes"
-OUTLINE = RouteOutline("R422a", "nsw:74440", {"S1": ((-33.0, 151.0), (-33.1, 151.1))}, {}, {})
+OUTLINE = RouteOutline(
+    "R422a", frozenset({"nsw:74440"}), {"S1": ((-33.0, 151.0), (-33.1, 151.1))}, {}, {}
+)
 
 
 def _fetches(fake_provider):

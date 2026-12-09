@@ -74,7 +74,7 @@ async def test_plan_trip_no_entry(hass, fake_provider):
 
 async def test_refresh_timetables_service_forces(hass, fake_provider):
     fake_provider.bundles = {"422": "buses"}
-    fake_provider.outlines = [RouteOutline("R", "nsw:74440", {}, {}, {})]
+    fake_provider.outlines = [RouteOutline("R", frozenset({"nsw:74440"}), {}, {}, {})]
     refs = [{"mode": "bus", "line": "422", "line_id": "nsw:74440"}]
     await setup_entry(hass, [journey_subentry(JOURNEY_DATA | {"line_refs": refs})])
     await hass.async_block_till_done(wait_background_tasks=True)

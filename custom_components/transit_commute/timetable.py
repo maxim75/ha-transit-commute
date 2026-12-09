@@ -51,7 +51,7 @@ async def async_remove_store(hass: HomeAssistant, entry_id: str) -> None:
 
 def _outline_to_json(outline: RouteOutline, bundle: str) -> dict[str, Any]:
     return {
-        "line_id": outline.line_id,
+        "line_ids": sorted(outline.line_ids),
         "bundle": bundle,
         "shapes": {k: [list(p) for p in v] for k, v in outline.shapes.items()},
         "trip_shapes": dict(outline.trip_shapes),
@@ -63,9 +63,14 @@ def _outline_to_json(outline: RouteOutline, bundle: str) -> dict[str, Any]:
 
 
 def _outline_from_json(route_id: str, data: dict[str, Any]) -> RouteOutline:
+    line_ids = data["line_ids"]
+    if not isinstance(line_ids, list) or not all(isinstance(x, str) for x in line_ids):
+        raise ValueError("line_ids")
+    if not isinstance(data["bundle"], str):
+        raise ValueError("bundle")
     return RouteOutline(
         route_id=route_id,
-        line_id=data["line_id"],
+        line_ids=frozenset(line_ids),
         shapes={k: tuple((p[0], p[1]) for p in v) for k, v in data["shapes"].items()},
         trip_shapes=dict(data["trip_shapes"]),
         shape_stops={
@@ -73,6 +78,22 @@ def _outline_from_json(route_id: str, data: dict[str, Any]) -> RouteOutline:
             for k, v in data["shape_stops"].items()
         },
     )
+
+
+def _valid_bundle(record: Any) -> bool:
+    """Whether a stored bundle record has its lines and an aware fetch time."""
+    if not isinstance(record, dict):
+        return False
+    lines, fetched = record.get("lines"), record.get("fetched")
+    if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+        return False
+    if not isinstance(fetched, str):
+        return False
+    try:
+        parsed = dt_util.parse_datetime(fetched)
+    except ValueError:
+        return False
+    return parsed is not None and parsed.tzinfo is not None
 
 
 class TimetableStore:
@@ -110,6 +131,10 @@ class TimetableStore:
         except KeyError, TypeError, IndexError, ValueError:
             _LOGGER.warning("Ignoring malformed stored timetable data")
             bundles, routes, outlines = {}, {}, {}
+        for bundle in [b for b, record in bundles.items() if not _valid_bundle(record)]:
+            # Dropping the record makes the bundle due again.
+            _LOGGER.warning("Ignoring invalid stored timetable bundle %s", bundle)
+            del bundles[bundle]
         self._bundles, self._routes, self._outlines = bundles, routes, outlines
 
     async def _async_save(self) -> None:
@@ -200,7 +225,7 @@ class TimetableStore:
         version = (
             None
             if force or new_lines or record is None
-            else BundleVersion(record["etag"], record["last_modified"])
+            else BundleVersion(record.get("etag"), record.get("last_modified"))
         )
 
         def make_tmpdir() -> tuple[str, int]:
@@ -228,7 +253,7 @@ class TimetableStore:
                 lambda: shutil.rmtree(tmpdir, ignore_errors=True)
             )
         for rid in [r for r, d in self._routes.items() if d["bundle"] == bundle]:
-            if self._routes[rid]["line_id"] in line_ids:
+            if self._outlines[rid].line_ids & set(line_ids):
                 del self._routes[rid]
                 del self._outlines[rid]
         for outline in outlines:
@@ -246,7 +271,7 @@ class TimetableStore:
         """Drop unwanted routes and bundle records; return whether any went."""
         wanted = self._wanted()
         line_ids = {ref.line_id for refs in wanted.values() for ref in refs}
-        stale_routes = [r for r, d in self._routes.items() if d["line_id"] not in line_ids]
+        stale_routes = [r for r, o in self._outlines.items() if not o.line_ids & line_ids]
         stale_bundles = [b for b in self._bundles if b not in wanted]
         for rid in stale_routes:
             del self._routes[rid]
@@ -270,7 +295,7 @@ class TimetableStore:
 
     def outlines_for(self, line_id: str) -> list[RouteOutline]:
         """Return the stored outlines of a line."""
-        return [o for o in self._outlines.values() if o.line_id == line_id]
+        return [o for o in self._outlines.values() if line_id in o.line_ids]
 
     def outline_for_trip(self, trip_id: str) -> tuple[RouteOutline, str] | None:
         """Return the outline and shape id of a trip, if known."""

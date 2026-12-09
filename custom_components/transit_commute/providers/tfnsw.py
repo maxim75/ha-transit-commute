@@ -244,7 +244,7 @@ def _map_error(err: TripPlannerError) -> ProviderError:
 
 def _read_outlines(zip_path: Path, matchers: list[tuple[LineRef, _Matcher]]) -> list[RouteOutline]:
     """Scan routes.txt for the refs' routes, then read their geometry (blocking)."""
-    owners: dict[str, str] = {}
+    owners: dict[str, set[str]] = {}
     with zipfile.ZipFile(zip_path) as zf, zf.open("routes.txt") as raw:
         reader = csv.DictReader(line.decode("utf-8-sig") for line in raw)
         for row in reader:
@@ -252,15 +252,14 @@ def _read_outlines(zip_path: Path, matchers: list[tuple[LineRef, _Matcher]]) -> 
             route_id = row["route_id"]
             for ref, matches in matchers:
                 if matches(short_name):
-                    owners.setdefault(route_id, ref.line_id)
-                    break
+                    owners.setdefault(route_id, set()).add(ref.line_id)
     if not owners:
         return []
     geometries = read_routes(zip_path, list(owners), max_points=SHAPE_MAX_POINTS)
     return [
         RouteOutline(
             route_id=route_id,
-            line_id=line_id,
+            line_ids=frozenset(line_ids),
             shapes={
                 sid: tuple((c.latitude, c.longitude) for c in coords)
                 for sid, coords in geo.shapes.items()
@@ -274,7 +273,7 @@ def _read_outlines(zip_path: Path, matchers: list[tuple[LineRef, _Matcher]]) -> 
                 for sid, stops in geo.shape_stops.items()
             },
         )
-        for route_id, line_id in owners.items()
+        for route_id, line_ids in owners.items()
         if (geo := geometries.get(route_id)) is not None
     ]
 

@@ -27,7 +27,7 @@ from tests.helpers import JOURNEY_DATA, FakeProvider
 REF = LineRef(Mode.BUS, "422", "nsw:2459")
 OUTLINE = RouteOutline(
     "R422a",
-    "nsw:2459",
+    frozenset({"nsw:2459"}),
     shapes={"S1": ((-33.0, 151.0), (-33.1, 151.1))},
     trip_shapes={"t1": "S1"},
     shape_stops={"S1": (StopPoint("a", "A", -33.0, 151.0), StopPoint("b", "B", -33.1, 151.1))},
@@ -253,8 +253,93 @@ async def test_malformed_stored_payload_loads_empty(hass, hass_storage, store):
     hass_storage["transit_commute.e1.routes"] = {
         "version": 1,
         "key": "transit_commute.e1.routes",
-        "data": {"bundles": {}, "routes": {"R": {"line_id": "x"}}},
+        "data": {"bundles": {}, "routes": {"R": {"line_ids": "x"}}},
     }
     await store.async_load()
     assert store.outlines_for("x") == []
     assert store.outline_for_trip("t1") is None
+
+
+REF2 = LineRef(Mode.BUS, "422", "nsw:9999")
+SHARED = RouteOutline(
+    "R422a",
+    frozenset({"nsw:2459", "nsw:9999"}),
+    shapes=OUTLINE.shapes,
+    trip_shapes=OUTLINE.trip_shapes,
+    shape_stops=OUTLINE.shape_stops,
+)
+
+
+async def test_shared_route_kept_while_any_of_its_lines_is_wanted(
+    hass, hass_storage, store, fake, configs
+):
+    fake.outlines = [SHARED]
+    configs.append(_cfg(REF2))
+    await store.async_refresh()
+    assert store.outlines_for("nsw:2459") == [SHARED] == store.outlines_for("nsw:9999")
+    configs.pop(0)  # the journey wanting nsw:2459 goes
+    await store.async_prune()
+    assert store.outlines_for("nsw:9999") == [SHARED]
+    again = make_store(hass, fake, configs)
+    await again.async_load()
+    assert again.outlines_for("nsw:9999") == [SHARED]
+    configs.clear()
+    await store.async_prune()
+    assert store.outlines_for("nsw:9999") == []
+
+
+def _route_json(line_ids):
+    return {
+        "line_ids": line_ids,
+        "bundle": "buses",
+        "shapes": {"S1": [[-33.0, 151.0]]},
+        "trip_shapes": {"t1": "S1"},
+        "shape_stops": {"S1": []},
+    }
+
+
+async def test_stored_line_ids_must_be_a_list(hass, hass_storage, store):
+    hass_storage["transit_commute.e1.routes"] = {
+        "version": 1,
+        "key": "transit_commute.e1.routes",
+        "data": {"bundles": {}, "routes": {"R": _route_json("nsw:2459")}},
+    }
+    await store.async_load()
+    assert store.outlines_for("nsw:2459") == [] and store.outline_for_trip("t1") is None
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"etag": "e", "last_modified": None, "fetched": "2026-12-09T08:00:00+11:00"},
+        {"etag": "e", "last_modified": None, "fetched": "yesterday", "lines": ["nsw:2459"]},
+        {"etag": "e", "last_modified": None, "fetched": None, "lines": ["nsw:2459"]},
+        {"etag": "e", "last_modified": None, "fetched": "2026-12-09T08:00:00", "lines": "nsw"},
+        "not a record",
+    ],
+)
+async def test_invalid_bundle_record_dropped(hass, hass_storage, store, fake, record, caplog):
+    hass_storage["transit_commute.e1.routes"] = {
+        "version": 1,
+        "key": "transit_commute.e1.routes",
+        "data": {
+            "bundles": {
+                "buses": record,
+                "ferries": {
+                    "etag": None,
+                    "last_modified": None,
+                    "fetched": "2026-12-09T08:00:00+11:00",
+                    "lines": [],
+                },
+            },
+            "routes": {"R": _route_json(["nsw:2459"])},
+        },
+    }
+    await store.async_load()
+    assert "Ignoring invalid stored timetable bundle buses" in caplog.text
+    # The valid route and the other bundle stay; the dropped bundle is due again.
+    assert store.outline_for_trip("t1") is not None
+    assert "ferries" in store._bundles and "buses" not in store._bundles
+    assert store.due_bundles(timetable.dt_util.utcnow()) == {"buses": frozenset({REF})}
+    await store.async_refresh()
+    assert len(_fetches(fake)) == 1

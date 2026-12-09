@@ -160,7 +160,7 @@ async def test_first_refresh_uses_stored_outline(hass, hass_storage, fake_provid
             },
             "routes": {
                 "r": {
-                    "line_id": "nsw:74440",
+                    "line_ids": ["nsw:74440"],
                     "bundle": "buses",
                     "shapes": {"s": [[-33.80, 151.0], [-33.82, 151.0]]},
                     "trip_shapes": {"2618621": "s"},

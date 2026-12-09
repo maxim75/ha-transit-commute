@@ -250,10 +250,14 @@ class StopPoint:
 
 @dataclass(frozen=True, slots=True)
 class RouteOutline:
-    """The drawn geometry of one timetable route."""
+    """The drawn geometry of one timetable route.
+
+    `line_ids` holds every wanted line the route matched: one route can
+    serve several saved lines.
+    """
 
     route_id: str
-    line_id: str
+    line_ids: frozenset[str]
     shapes: Mapping[str, tuple[tuple[float, float], ...]]
     trip_shapes: Mapping[str, str]
     shape_stops: Mapping[str, tuple[StopPoint, ...]]
