@@ -85,6 +85,10 @@ describe("leave-by layout", () => {
     expect(txt(el)).toContain("+7 min");
     expect(txt(el)).not.toContain("Ignored");
     expect(txt(draw(details({ alerts: [alerts[0]] })))).not.toContain("Ignored");
+    // no delay: title only, no "+0 min"
+    const zero = draw(details({ alerts, impact_minutes: 0 }));
+    expect(txt(zero)).toContain("Signal failure");
+    expect(txt(zero)).not.toContain("+0");
   });
 
   it("same minute count in header and fallback row", () => {
