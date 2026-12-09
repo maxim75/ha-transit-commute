@@ -48,7 +48,7 @@ describe("time", () => {
 
   it("tomorrow before a 23-hour day, and the day after is a weekday", () => {
     const h = hass("Australia/Sydney");
-    const now = new Date("2027-10-02T12:30:00Z"); // 2 Oct 23:30 AEST
+    const now = new Date("2027-10-02T13:30:00Z"); // 2 Oct 23:30 AEST (+10)
     expect(nextActiveLabel("2027-10-02T20:12:00Z", now, h)).toBe("tomorrow 07:12"); // 3 Oct
     expect(nextActiveLabel("2027-10-03T20:12:00Z", now, h)).toBe("Mon 07:12"); // 4 Oct 07:12 AEDT
   });
