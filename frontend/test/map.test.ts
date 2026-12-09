@@ -62,6 +62,24 @@ describe("map layout", () => {
     expect(el.querySelector("svg.route")!.getAttribute("viewBox")).toMatch(/^0 0 320 \d+$/);
   });
 
+  it("shows the bus's departure delay", () => {
+    const leg = (planned: number, est: number | null, trip = "t1") => ({
+      mode: "bus", line: "992", realtime_trip_id: trip, is_realtime: true, is_cancelled: false,
+      departure_planned: at(planned), departure_estimated: est === null ? null : at(est),
+    });
+    const opt = (l: any) => ({ departure: at(6), arrival: at(30), is_realtime: true, legs: [l] });
+    const late = draw(details({ options: [opt(leg(2, 6))] }));
+    expect(txt(late.querySelector(".answer")!)).toContain("6 min · 3 stops away · 4 min late");
+    expect(late.querySelector(".late")!.getAttribute("style")).toContain("#d7263d");
+    // the tracked trip's option wins over the first one
+    const tracked = draw(details({ options: [opt(leg(6, 6, "t0")), opt(leg(3, 6))] }));
+    expect(txt(tracked.querySelector(".answer")!)).toContain("3 min late");
+    // on time, early or unknown: nothing
+    for (const l of [leg(6, 6), leg(6, 5), leg(6, null)]) {
+      expect(draw(details({ options: [opt(l)] })).querySelector(".late")).toBeNull();
+    }
+  });
+
   it("boarded shows arrive", () => {
     const el = draw(details({ tracking: tracking({ boarded: true }) }));
     expect(txt(el.querySelector(".answer")!)).toContain("On board · arrive 08:30");

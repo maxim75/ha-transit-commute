@@ -22,6 +22,7 @@ export const STRINGS = {
   onBoard: "On board",
   arrive: "arrive",
   stopsAway: "stops away",
+  minLate: "min late",
   gps: "GPS",
   secAgo: "s ago",
   minAgo: "min ago",
