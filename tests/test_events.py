@@ -80,8 +80,16 @@ def test_activation_starts_disruption_unless_seen_today():
     assert journey_events(inactive, active, muted=False) == [started]
     assert journey_events(inactive, active, muted=False, seen_today={"a1"}) == []
     assert journey_events(inactive, active, muted=True) == []
-    # While active, only the previous snapshot's alerts count as known.
-    assert journey_events(snap(), active, muted=False, seen_today={"a1"}) == [started]
+    # While active, an alert seen earlier today is known too.
+    assert journey_events(snap(), active, muted=False, seen_today={"a1"}) == []
+
+
+def test_alert_returning_while_active_is_not_announced_again():
+    with_alert = snap(alerts=(make_alert("a1"),))
+    assert journey_events(with_alert, snap(), muted=False, seen_today={"a1"}) == [
+        ("disruption_ended", {})
+    ]
+    assert journey_events(snap(), with_alert, muted=False, seen_today={"a1"}) == []
 
 
 def test_muted_drops_only_disruption_events():
@@ -253,3 +261,30 @@ async def test_mute_switch_stays_available_during_outage(hass, fake_provider, fr
     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
     assert coordinator.muted is False
     assert hass.states.get(entity_id).state == STATE_OFF
+
+
+async def test_alert_announced_once_a_day_while_active(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    coordinator = await setup_journey(hass, fake_provider)
+    fired = _record_events(hass)
+    alert = make_alert("a1")
+
+    async def _push(snapshot) -> None:
+        freezer.tick(timedelta(seconds=60))
+        coordinator.async_set_updated_data(snapshot)
+        await hass.async_block_till_done()
+
+    await _push(snap(alerts=(alert,)))
+    await _push(snap())  # the alert drops out
+    await _push(snap(alerts=(alert,)))  # and comes back the same day
+    assert fired == ["disruption_started", "disruption_ended"]
+
+    freezer.move_to("2026-12-10T08:00:00+11:00")
+    await _push(snap())
+    await _push(snap(alerts=(alert,)))
+    assert fired == [
+        "disruption_started",
+        "disruption_ended",
+        "disruption_ended",
+        "disruption_started",
+    ]

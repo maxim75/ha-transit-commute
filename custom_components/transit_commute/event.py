@@ -44,9 +44,9 @@ def journey_events(
     ``delayed`` fires only on the transition into LATE, not while it persists.
 
     Disruptions are compared only while the journey stays active: going
-    inactive clears the alerts but doesn't end the disruption. On
-    activation, alerts not in ``seen_today`` (ids already seen while active
-    today) start a disruption.
+    inactive clears the alerts but doesn't end the disruption. An alert
+    starts a disruption at most once a day: ids in ``seen_today`` (seen
+    while active today) are always known.
     """
     if prev is None:
         return []
@@ -60,7 +60,9 @@ def journey_events(
         events.append(("connection_at_risk", {}))
     if muted or not new.active:
         return events
-    known = {alert.id for alert in prev.alerts} if prev.active else set(seen_today)
+    known = set(seen_today)
+    if prev.active:
+        known.update(alert.id for alert in prev.alerts)
     events.extend(
         (
             "disruption_started",
@@ -106,6 +108,8 @@ class JourneyUpdateEvent(TransitCommuteEntity[JourneyCoordinator], EventEntity):
         # that goes inactive and back doesn't announce them again.
         self._seen_on: date = dt_util.now().date()
         self._seen: set[str] = set()
+        # If the alerts fetch failed at setup the baseline has no alerts, so
+        # one announced before a reload may be announced again; accepted.
         self._remember(coordinator.data)
 
     def _remember(self, snapshot: JourneySnapshot | None) -> None:
