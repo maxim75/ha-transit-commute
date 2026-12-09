@@ -1,5 +1,7 @@
 """Journey and stop-board sub-entry flow tests."""
 
+from dataclasses import replace
+
 import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.data_entry_flow import FlowResultType
@@ -79,15 +81,14 @@ async def test_add_journey_without_return(hass, loaded_entry, fake_provider):
 
 async def test_lines_step_labels_and_defaults(hass, loaded_entry, fake_provider):
     fake_provider.stops = [RAILWAY, TOWN_HALL]
-    fake_provider.options = [bus(T(8, 6), T(8, 30))]
+    fake_provider.options = [
+        make_option(replace(make_leg(dep=T(8, 6), arr=T(8, 30)), headsign="Bondi"))
+    ]
     r = await _to_destination_pick(hass, loaded_entry)
     field = next(k for k in r["data_schema"].schema if k == "lines")
     assert field.default() == ["nsw:74440"]
     options = r["data_schema"].schema[field].config["options"]
-    assert (
-        options == [{"value": "nsw:74440", "label": "440 to Destination"}]
-        or options[0]["value"] == "nsw:74440"
-    )
+    assert options == [{"value": "nsw:74440", "label": "440 to Bondi"}]
 
 
 async def test_no_options_skips_lines_step(hass, loaded_entry, fake_provider):
@@ -256,6 +257,7 @@ async def test_reconfigure_journey(hass, loaded_entry_with_journey, fake_provide
             "days": ["mon", "tue"],
             "window_start": "07:00:00",
             "window_end": "09:30:00",
+            "start_zone": "zone.home",
             "lines": ["nsw:74440", "nsw:99"],
         },
     )
@@ -266,7 +268,7 @@ async def test_reconfigure_journey(hass, loaded_entry_with_journey, fake_provide
     assert data["days"] == ["mon", "tue"]
     assert data["allowed_lines"] == ["nsw:74440", "nsw:99"]
     assert data["origin"]["id"] == "200812"
-    assert data["start_zone"] == "zone.home" or data["start_zone"] is None
+    assert data["start_zone"] == "zone.home"
 
 
 async def test_reconfigure_journey_keeps_lines_when_planner_down(
@@ -311,3 +313,54 @@ async def test_flows_registered(hass, loaded_entry, subentry_type):
     r = await start_flow(hass, loaded_entry, subentry_type)
     assert r["type"] is FlowResultType.FORM
     assert r["step_id"] == "user"
+
+
+async def test_reconfigure_keeps_stored_lines_not_currently_found(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"allowed_lines": ["nsw:74440", "nsw:99999"]}
+    )
+    fake_provider.options = [bus(T(8, 6), T(8, 30))]
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    key = next(k for k in r["data_schema"].schema if k == "lines")
+    assert key.default() == ["nsw:74440", "nsw:99999"]
+    values = [o["value"] for o in r["data_schema"].schema[key].config["options"]]
+    assert values == ["nsw:74440", "nsw:99999"]
+    payload = {k: v for k, v in details(walk_minutes=9).items() if k != "add_return"}
+    r = await configure(hass, r, payload | {"lines": key.default()})
+    assert r["type"] is FlowResultType.ABORT
+    data = entry.subentries[sub.subentry_id].data
+    assert data["allowed_lines"] == ["nsw:74440", "nsw:99999"]
+    assert data["walk_minutes"] == 9
+
+
+async def test_reconfigure_window_order_error(hass, loaded_entry_with_journey, fake_provider):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    payload = {k: v for k, v in details().items() if k != "add_return"}
+    r = await configure(hass, r, payload | {"window_start": "10:00:00", "window_end": "09:00:00"})
+    assert r["step_id"] == "reconfigure"
+    assert r["errors"] == {"base": "window_order"}
+
+
+async def test_return_aborts_when_entry_not_loaded(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY, TOWN_HALL]
+    r = await _to_destination_pick(hass, loaded_entry)
+    r = await configure(hass, r, details(add_return=True))
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    r = await configure(hass, r, return_details())
+    assert r["type"] is FlowResultType.ABORT
+    assert r["reason"] == "entry_not_loaded"
+    assert not _journeys(loaded_entry)
+
+
+async def test_default_walk_tolerates_bad_home_and_caps(hass, loaded_entry, fake_provider):
+    hass.states.async_set("zone.home", "0", {"latitude": "bad", "longitude": 151.2})
+    fake_provider.stops = [RAILWAY, TOWN_HALL]
+    r = await _to_destination_pick(hass, loaded_entry)
+    key = next(k for k in r["data_schema"].schema if k == "walk_minutes")
+    assert key.default() == 5

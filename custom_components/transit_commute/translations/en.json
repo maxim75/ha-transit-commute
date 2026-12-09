@@ -116,7 +116,8 @@
         "window_order": "The window must end after it starts."
       },
       "abort": {
-        "reconfigure_successful": "Settings updated."
+        "reconfigure_successful": "Settings updated.",
+        "entry_not_loaded": "The integration is not loaded. Try again once it has started."
       }
     },
     "stop_board": {
@@ -163,8 +164,7 @@
       "error": {
         "cannot_connect": "Could not reach Transport for NSW.",
         "no_stops": "No stops found.",
-        "query_required": "Enter a stop name or choose a place to search near.",
-        "window_order": "The window must end after it starts."
+        "query_required": "Enter a stop name or choose a place to search near."
       },
       "abort": {
         "reconfigure_successful": "Settings updated."

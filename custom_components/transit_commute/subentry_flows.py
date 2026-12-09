@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import voluptuous as vol
 from homeassistant.config_entries import (
+    ConfigEntryState,
     ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
@@ -267,24 +268,12 @@ class JourneySubentryFlow(_StopSubentryFlow):
     # --- details ---------------------------------------------------------
 
     def _default_walk(self) -> int:
-        home = self._home_state()
         origin = self._origin
-        if (
-            home is None
-            or origin is None
-            or origin.latitude is None
-            or origin.longitude is None
-            or "latitude" not in home.attributes
-            or "longitude" not in home.attributes
-        ):
+        coords = self._near_coordinates(NEAR_HOME)
+        if coords is None or origin is None or origin.latitude is None or origin.longitude is None:
             return DEFAULT_WALK_MIN
-        return walk_minutes_from_distance(
-            distance_m(
-                float(home.attributes["latitude"]),
-                float(home.attributes["longitude"]),
-                origin.latitude,
-                origin.longitude,
-            )
+        return min(
+            walk_minutes_from_distance(distance_m(*coords, origin.latitude, origin.longitude)), 120
         )
 
     @staticmethod
@@ -303,8 +292,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
     ) -> vol.Schema:
         fields: dict[Any, Any] = {vol.Required("name", default=name): TextSelector()}
         if lines:
-            default = [line for line in (selected_lines or list(lines)) if line in lines]
-            fields[vol.Required("lines", default=default or list(lines))] = _select(
+            fields[vol.Required("lines", default=selected_lines or list(lines))] = _select(
                 _line_options(lines), multiple=True
             )
         fields |= {
@@ -396,8 +384,11 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "direction": "return",
                     "pair_id": pair_id,
                 }
+                entry = self.hass.config_entries.async_get_entry(self._entry_id)
+                if entry is None or entry.state is not ConfigEntryState.LOADED:
+                    return self.async_abort(reason="entry_not_loaded")
                 self.hass.config_entries.async_add_subentry(
-                    self._get_entry(),
+                    entry,
                     ConfigSubentry(
                         data=MappingProxyType(back),
                         subentry_type=SUBENTRY_JOURNEY,
@@ -449,6 +440,10 @@ class JourneySubentryFlow(_StopSubentryFlow):
                 errors["base"] = "cannot_connect"
             else:
                 self._line_labels = _lines_from_options(options)
+                if self._line_labels:
+                    self._line_labels |= {
+                        line: line for line in stored.allowed_lines if line not in self._line_labels
+                    }
         elif not _window_ok(user_input["window_start"], user_input["window_end"]):
             errors["base"] = "window_order"
         else:
@@ -579,9 +574,10 @@ class StopBoardSubentryFlow(_StopSubentryFlow):
             errors["base"] = "cannot_connect"
         fields: dict[Any, Any] = {vol.Required("name", default=stored.name): TextSelector()}
         if labels:
-            fields[
-                vol.Optional("lines", default=[x for x in sorted(stored.lines) if x in labels])
-            ] = _select(_line_options(labels), multiple=True)
+            labels |= {line: line for line in stored.lines if line not in labels}
+            fields[vol.Optional("lines", default=sorted(stored.lines))] = _select(
+                _line_options(labels), multiple=True
+            )
         return self.async_show_form(
             step_id="reconfigure", data_schema=vol.Schema(fields), errors=errors
         )
