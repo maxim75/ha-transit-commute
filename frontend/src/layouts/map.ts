@@ -2,8 +2,8 @@ import { html, nothing, svg } from "lit";
 import type { SVGTemplateResult, TemplateResult } from "lit";
 import { makeProjector, nearestIndex, splitRoute } from "../geometry";
 import type { LatLon, Range, XY } from "../geometry";
-import { COLORS } from "../labels";
 import { STRINGS } from "../strings";
+import { COLORS } from "../styles";
 import { ageSeconds, formatClock, minutesUntil } from "../time";
 import type { HomeAssistant, JourneyDetails, Tracking, Vehicle } from "../types";
 import { renderHeader, renderInactive, renderNoOptions } from "./leave-by";
@@ -67,7 +67,9 @@ function gpsChip(
   now: Date,
   hass: HomeAssistant,
 ): { chip: TemplateResult | typeof nothing; stale: boolean } {
-  if (!v.updated) return { chip: nothing, stale: false };
+  if (!v.updated || !Number.isFinite(new Date(v.updated).getTime())) {
+    return { chip: nothing, stale: false };
+  }
   const age = ageSeconds(v.updated, now);
   if (age >= STALE_AFTER_S) {
     return {
@@ -121,7 +123,18 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
     return html`${header}${answer}${note(STRINGS.routeUnavailable)}`;
   }
 
-  const project = makeProjector(points, W, H, PAD);
+  const t: Tracking | null = d.tracking ?? null;
+  const v = t?.vehicle && isNum(t.vehicle.latitude) && isNum(t.vehicle.longitude) ? t.vehicle : null;
+  const otherVs = (Array.isArray(t?.others) ? t!.others : []).filter(
+    (o): o is Vehicle => !!o && isNum(o.latitude) && isNum(o.longitude),
+  );
+  // Fit route plus vehicles so a bus off the drawn shape is never clipped.
+  const extent: LatLon[] = [
+    ...points,
+    ...(v ? [[v.latitude, v.longitude] as LatLon] : []),
+    ...otherVs.map((o) => [o.latitude, o.longitude] as LatLon),
+  ];
+  const project = makeProjector(extent, W, H, PAD);
   const pts = points.map(([lat, lon]) => project(lat, lon));
   const stops = (Array.isArray(g.stops) ? g.stops : []).filter(Boolean);
   const originIdx = isNum(g.origin_index) ? g.origin_index : -1;
@@ -131,8 +144,6 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
       ? nearestIndex(points, [originStop.latitude, originStop.longitude])
       : 0;
 
-  const t: Tracking | null = d.tracking ?? null;
-  const v = t?.vehicle && isNum(t.vehicle.latitude) && isNum(t.vehicle.longitude) ? t.vehicle : null;
   const vehicleIdx = v ? nearestIndex(points, [v.latitude, v.longitude]) : null;
   const split = splitRoute(points, vehicleIdx, originPt);
   const dashed = !!g.approximate;
@@ -154,12 +165,10 @@ export function renderMap(d: JourneyDetails, now: Date, hass: HomeAssistant): Te
     return svg`<text class="stop-label" x=${labelX(x)} y=${y > 24 ? y - 7 : y + 14}
       text-anchor="middle" font-size="9" fill="var(--secondary-text-color)" opacity="0.7">${s.name ?? ""}</text>`;
   });
-  const others = (Array.isArray(t?.others) ? t!.others : [])
-    .filter((o) => o && isNum(o.latitude) && isNum(o.longitude))
-    .map((o) => {
-      const [x, y] = project(o.latitude, o.longitude);
-      return svg`<circle class="other-bus" cx=${x} cy=${y} r="3.5" fill=${COLORS.grey}></circle>`;
-    });
+  const others = otherVs.map((o) => {
+    const [x, y] = project(o.latitude, o.longitude);
+    return svg`<circle class="other-bus" cx=${x} cy=${y} r="3.5" fill=${COLORS.grey}></circle>`;
+  });
   const gps = v ? gpsChip(v, now, hass) : { chip: nothing, stale: false };
   const bus = v ? renderBus(project(v.latitude, v.longitude), v.bearing ?? null, gps.stale) : nothing;
   const approx = dashed

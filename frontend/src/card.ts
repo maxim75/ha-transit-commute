@@ -172,16 +172,11 @@ export class TransitCommuteCard extends LitElement {
     this._showJourney = !this._showJourney;
   };
 
-  private _onTapKey = (e: KeyboardEvent): void => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      this._toggleMap();
-    }
-  };
-
   private _tappable(cls: string, label: string, body: TemplateResult): TemplateResult {
-    return html`<div class=${cls} role="button" tabindex="0" aria-label=${label}
-      @click=${this._toggleMap} @keydown=${this._onTapKey}>${body}</div>`;
+    return html`<div class="view-toggle-row">
+        <button type="button" class="view-toggle" @click=${this._toggleMap}>${label}</button>
+      </div>
+      <div class=${cls} @click=${this._toggleMap}>${body}</div>`;
   }
 
   private _renderJourney(d: JourneyDetails, now: Date, hass: HomeAssistant): TemplateResult {

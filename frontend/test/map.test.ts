@@ -141,6 +141,50 @@ describe("map layout", () => {
     expect(txt(junk)).toContain("Route not available yet");
   });
 
+  it("gps boundaries at exactly 60 s and 180 s", () => {
+    const at60 = draw(details({ tracking: tracking({ vehicle: vehicle({ updated: ago(60) }) }) }));
+    const c60 = at60.querySelector(".gps-chip")!;
+    expect(txt(c60)).toContain("GPS 1 min ago");
+    expect(c60.getAttribute("style")).toContain("#8a94a6");
+    expect(at60.querySelector(".bus.hollow")).toBeNull();
+    const at59 = draw(details({ tracking: tracking({ vehicle: vehicle({ updated: ago(59) }) }) }));
+    expect(txt(at59.querySelector(".gps-chip")!)).toContain("GPS 59 s ago");
+    const at180 = draw(details({ tracking: tracking({ vehicle: vehicle({ updated: ago(180) }) }) }));
+    expect(at180.querySelector(".bus.hollow")).not.toBeNull();
+    expect(txt(at180.querySelector(".gps-chip")!)).toContain("last seen 07:57");
+    const at179 = draw(details({ tracking: tracking({ vehicle: vehicle({ updated: ago(179) }) }) }));
+    expect(at179.querySelector(".bus.hollow")).toBeNull();
+    expect(txt(at179.querySelector(".gps-chip")!)).toContain("GPS 2 min ago");
+  });
+
+  it("invalid gps time is treated as missing", () => {
+    for (const updated of ["not a time", null]) {
+      const el = draw(details({ tracking: tracking({ vehicle: vehicle({ updated }) }) }));
+      expect(el.querySelector(".gps-chip")).toBeNull();
+      const bus = el.querySelector("circle.bus")!;
+      expect(bus.classList.contains("hollow")).toBe(false);
+      expect(bus.getAttribute("fill")).toBe("#d7263d");
+      expect(txt(el)).not.toContain("NaN");
+    }
+  });
+
+  it("vehicles outside the route box stay inside the viewBox", () => {
+    const el = draw(details({
+      tracking: tracking({
+        vehicle: vehicle({ latitude: -34.2, longitude: 150.8 }),
+        others: [vehicle({ latitude: -33.5, longitude: 151.6 })],
+      }),
+    }));
+    for (const c of Array.from(el.querySelectorAll("circle.bus, circle.other-bus"))) {
+      const x = parseFloat(c.getAttribute("cx")!);
+      const y = parseFloat(c.getAttribute("cy")!);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(320);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(180);
+    }
+  });
+
   it("no vehicle capability hides map", () => {
     const el = draw(details({ capabilities: [] }));
     expect(el.querySelector("svg.route")).toBeNull();
@@ -181,43 +225,57 @@ describe("map card", () => {
     vi.useRealTimers();
   });
 
-  it("tap toggles journey view", async () => {
+  const mount = async (layout: "map" | "journey") => {
     const el = document.createElement("transit-commute-card") as TransitCommuteCard;
-    el.setConfig({ layout: "map", journeys: ["a"] });
+    el.setConfig({ layout, journeys: ["a"] });
     el.hass = { ...hass, callWS: vi.fn().mockResolvedValue(details()) };
     document.body.appendChild(el);
     await vi.advanceTimersByTimeAsync(0);
     await el.updateComplete;
+    return el;
+  };
+
+  it("tap toggles journey view", async () => {
+    const el = await mount("map");
     const root = el.shadowRoot!;
     expect(root.querySelector("svg.route")).not.toBeNull();
+    // content stays normal content for screen readers
+    expect(root.querySelector('[role="button"]')).toBeNull();
     const tap = root.querySelector(".map-tap") as HTMLElement;
-    expect(tap.getAttribute("role")).toBe("button");
-    expect(tap.getAttribute("tabindex")).toBe("0");
-    expect(tap.getAttribute("aria-label")).toBeTruthy();
-    tap.click();
+    expect(tap.hasAttribute("aria-label")).toBe(false);
+    expect(tap.hasAttribute("tabindex")).toBe(false);
+    expect(root.querySelector(".answer")!.closest('[role="button"]')).toBeNull();
+    // body click toggles
+    (root.querySelector(".answer") as HTMLElement).click();
     await el.updateComplete;
     expect(root.querySelector("svg.route")).toBeNull();
     expect(root.querySelector(".strip")).not.toBeNull();
     expect(root.textContent).toContain("Data: Transport for NSW, CC BY 4.0");
-    const back = root.querySelector(".journey-tap") as HTMLElement;
-    back.click();
+    (root.querySelector(".journey-tap") as HTMLElement).click();
     await el.updateComplete;
     expect(root.querySelector("svg.route")).not.toBeNull();
-    (root.querySelector(".map-tap") as HTMLElement).dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
+  });
+
+  it("toggle button switches views", async () => {
+    const el = await mount("map");
+    const root = el.shadowRoot!;
+    const btn = () => root.querySelector("button.view-toggle") as HTMLButtonElement;
+    expect(btn().tagName).toBe("BUTTON");
+    expect(btn().textContent!.trim()).toBe("Show journey details");
+    btn().click();
     await el.updateComplete;
     expect(root.querySelector(".strip")).not.toBeNull();
+    expect(root.querySelector("svg.route")).toBeNull();
+    expect(btn().textContent!.trim()).toBe("Show live map");
+    btn().click();
+    await el.updateComplete;
+    expect(root.querySelector("svg.route")).not.toBeNull();
   });
 
   it("journey layout is not tappable", async () => {
-    const el = document.createElement("transit-commute-card") as TransitCommuteCard;
-    el.setConfig({ layout: "journey", journeys: ["a"] });
-    el.hass = { ...hass, callWS: vi.fn().mockResolvedValue(details()) };
-    document.body.appendChild(el);
-    await vi.advanceTimersByTimeAsync(0);
-    await el.updateComplete;
+    const el = await mount("journey");
     expect(el.shadowRoot!.querySelector(".journey-tap")).toBeNull();
     expect(el.shadowRoot!.querySelector(".map-tap")).toBeNull();
+    expect(el.shadowRoot!.querySelector("button.view-toggle")).toBeNull();
   });
 });

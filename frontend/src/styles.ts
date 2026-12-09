@@ -131,7 +131,19 @@ export const cardStyles = css`
   .map-tap,
   .journey-tap {
     cursor: pointer;
-    outline-offset: 2px;
+  }
+  .view-toggle-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .view-toggle {
+    background: none;
+    border: 1px solid var(--divider-color);
+    border-radius: 12px;
+    color: var(--primary-text-color);
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
   }
   svg.route {
     display: block;
