@@ -58,7 +58,8 @@ async def test_add_journey_with_return(hass, loaded_entry, fake_provider):
     assert out.data["pair_id"] == back.data["pair_id"] is not None
     assert back.data["origin"]["id"] == "202210"
     assert back.data["destination"]["id"] == "200812"
-    assert back.data["allowed_lines"] == ["nsw:74440"]
+    assert out.data["allowed_lines"] == ["nsw:74440"]  # a subset is kept
+    assert back.data["allowed_lines"] == []  # the return starts unfiltered
     assert back.data["days"] == out.data["days"]
     assert (back.data["window_start"], back.data["window_end"]) == ("16:30:00", "19:00:00")
     assert back.title == "Work to home" == back.data["name"]
@@ -73,10 +74,32 @@ async def test_add_journey_without_return(hass, loaded_entry, fake_provider):
     r = await configure(hass, r, details())
     assert r["type"] is FlowResultType.CREATE_ENTRY
     (sub,) = _journeys(loaded_entry)
+    assert sub.data["allowed_lines"] == []  # every line ticked means no filter
     assert sub.data["pair_id"] is None
     assert sub.data["direction"] == "outbound"
     assert sub.data["origin"]["id"] == "200812"
     assert sub.data["owner"] is None
+
+
+@pytest.mark.parametrize(
+    ("ticked", "stored"),
+    [
+        (["nsw:74440", "nsw:020T1"], []),
+        (["nsw:020T1"], ["nsw:020T1"]),
+        ([], []),
+    ],
+)
+async def test_lines_step_stores_filter(hass, loaded_entry, fake_provider, ticked, stored):
+    fake_provider.stops = [RAILWAY, TOWN_HALL]
+    fake_provider.options = [
+        bus(T(8, 6), T(8, 30)),
+        make_option(make_leg(mode=Mode.TRAIN, line="T1", line_id="nsw:020T1")),
+    ]
+    r = await _to_destination_pick(hass, loaded_entry)
+    r = await configure(hass, r, {"lines": ticked})
+    r = await configure(hass, r, details())
+    (sub,) = _journeys(loaded_entry)
+    assert sub.data["allowed_lines"] == stored
 
 
 async def test_lines_step_labels_and_defaults(hass, loaded_entry, fake_provider):
@@ -258,7 +281,7 @@ async def test_reconfigure_journey(hass, loaded_entry_with_journey, fake_provide
             "window_start": "07:00:00",
             "window_end": "09:30:00",
             "start_zone": "zone.home",
-            "lines": ["nsw:74440", "nsw:99"],
+            "lines": ["nsw:99"],
         },
     )
     assert r["type"] is FlowResultType.ABORT
@@ -266,7 +289,7 @@ async def test_reconfigure_journey(hass, loaded_entry_with_journey, fake_provide
     data = entry.subentries[sub.subentry_id].data
     assert data["walk_minutes"] == 9
     assert data["days"] == ["mon", "tue"]
-    assert data["allowed_lines"] == ["nsw:74440", "nsw:99"]
+    assert data["allowed_lines"] == ["nsw:99"]
     assert data["origin"]["id"] == "200812"
     assert data["start_zone"] == "zone.home"
 
@@ -330,11 +353,30 @@ async def test_reconfigure_keeps_stored_lines_not_currently_found(
     values = [o["value"] for o in r["data_schema"].schema[key].config["options"]]
     assert values == ["nsw:74440", "nsw:99999"]
     payload = {k: v for k, v in details(walk_minutes=9).items() if k != "add_return"}
-    r = await configure(hass, r, payload | {"lines": key.default()})
+    r = await configure(hass, r, payload | {"lines": ["nsw:99999"]})
     assert r["type"] is FlowResultType.ABORT
     data = entry.subentries[sub.subentry_id].data
-    assert data["allowed_lines"] == ["nsw:74440", "nsw:99999"]
+    assert data["allowed_lines"] == ["nsw:99999"]
     assert data["walk_minutes"] == 9
+
+
+async def test_reconfigure_all_lines_ticked_clears_filter(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"allowed_lines": ["nsw:74440", "nsw:99999"]}
+    )
+    fake_provider.options = [bus(T(8, 6), T(8, 30)), bus(T(8, 16), T(8, 40), line_id="nsw:99")]
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    key = next(k for k in r["data_schema"].schema if k == "lines")
+    offered = [o["value"] for o in r["data_schema"].schema[key].config["options"]]
+    assert sorted(offered) == ["nsw:74440", "nsw:99", "nsw:99999"]
+    payload = {k: v for k, v in details().items() if k != "add_return"}
+    r = await configure(hass, r, payload | {"lines": offered})
+    assert r["type"] is FlowResultType.ABORT
+    assert entry.subentries[sub.subentry_id].data["allowed_lines"] == []
 
 
 async def test_reconfigure_window_order_error(hass, loaded_entry_with_journey, fake_provider):

@@ -95,6 +95,13 @@ def _line_options(lines: dict[str, str]) -> list[SelectOptionDict]:
     return [SelectOptionDict(value=k, label=v) for k, v in lines.items()]
 
 
+def _allowed_lines(selected: list[str], offered: dict[str, str]) -> list[str]:
+    """The line filter to store: none when every offered line is ticked (or none is)."""
+    if set(selected) >= set(offered):
+        return []
+    return sorted(selected)
+
+
 class _StopSubentryFlow(ConfigSubentryFlow):
     """Shared helpers: provider access and stop search."""
 
@@ -252,7 +259,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
     ) -> SubentryFlowResult:
         """Choose which lines count; all are ticked to start with."""
         if user_input is not None:
-            self._allowed_lines = list(user_input["lines"])
+            self._allowed_lines = _allowed_lines(user_input["lines"], self._line_labels)
             return await self.async_step_details()
         return self.async_show_form(
             step_id="lines",
@@ -377,6 +384,9 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "name": user_input["name"],
                     "origin": self._destination.to_dict(),
                     "destination": self._origin.to_dict(),
+                    # The lines found were for the outbound trip; narrow the
+                    # return later with Reconfigure, which plans it.
+                    "allowed_lines": [],
                     "walk_minutes": int(user_input["walk_minutes"]),
                     "window_start": user_input["window_start"],
                     "window_end": user_input["window_end"],
@@ -458,7 +468,7 @@ class JourneySubentryFlow(_StopSubentryFlow):
                 "start_zone": user_input.get("start_zone"),
             }
             if "lines" in user_input:
-                data["allowed_lines"] = sorted(user_input["lines"])
+                data["allowed_lines"] = _allowed_lines(user_input["lines"], self._line_labels)
             return self.async_update_and_abort(entry, subentry, title=user_input["name"], data=data)
         source = user_input or {}
         schema = self._details_schema(
