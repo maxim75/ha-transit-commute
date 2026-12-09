@@ -165,16 +165,21 @@ def _arrival(trip: TrackedTrip, vehicle: Vehicle | None, now: datetime) -> Track
 
 
 def match_vehicles(
-    trip_id: str, vehicles: Iterable[Vehicle]
+    trip_id: str, vehicles: Iterable[Vehicle], route_ids: Iterable[str] = ()
 ) -> tuple[Vehicle | None, tuple[Vehicle, ...]]:
-    """Return the trip's vehicle and other vehicles on its route."""
+    """Return the trip's vehicle and other vehicles on its route.
+
+    The route is the matched vehicle's; before the trip's vehicle shows up in
+    the feed, `route_ids` (from the timetable) stand in so buses already on
+    the route are still listed.
+    """
     fixed = [v for v in vehicles if v.has_fix]
     match = next((v for v in fixed if v.trip_id == trip_id), None)
-    if match is None:
-        return None, ()
+    if match is not None:
+        routes = {match.route_id} if match.route_id is not None else set()
+    else:
+        routes = set(route_ids)
     others = tuple(
-        v
-        for v in fixed
-        if v is not match and match.route_id is not None and v.route_id == match.route_id
+        v for v in fixed if v is not match and v.route_id is not None and v.route_id in routes
     )[:MAX_ROUTE_VEHICLES]
     return match, others

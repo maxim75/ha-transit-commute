@@ -397,6 +397,14 @@ def leg_outline(leg: Leg, timetables: TimetableStore, trip_id: str | None) -> Ou
     ) or approximate_outline(leg)
 
 
+def leg_route_ids(leg: Leg, timetables: TimetableStore, trip_id: str | None) -> tuple[str, ...]:
+    """Timetable route ids of a leg: its trip's route, else every route of its line."""
+    by_trip = timetables.outline_for_trip(trip_id) if trip_id else None
+    if by_trip is not None:
+        return (by_trip[0].route_id,)
+    return tuple(o.route_id for o in timetables.outlines_for(leg.line_id)) if leg.line_id else ()
+
+
 class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
     """Follows each journey's next vehicle, calling a feed only when a trip needs it."""
 
@@ -470,7 +478,9 @@ class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
         for sid, trip in trips.items():
             leg = trip.leg
             vehicles = [v for feed in feeds_of[sid] for v in fetched.get(feed, ())]
-            vehicle, others = match_vehicles(trip.trip_id, vehicles)
+            vehicle, others = match_vehicles(
+                trip.trip_id, vehicles, leg_route_ids(leg, self._timetables, trip.trip_id)
+            )
             outline = leg_outline(leg, self._timetables, trip.trip_id)
             away = None
             if vehicle is not None and outline is not None and not outline.approximate:
