@@ -22,7 +22,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import DOMAIN, PORTAL_URL, SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
-from .models import Capability
+from .models import Capability, CapabilityCheck
 from .providers import ProviderAuthError, ProviderConnectionError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .subentry_flows import JourneySubentryFlow, StopBoardSubentryFlow
@@ -32,9 +32,13 @@ KEY_SCHEMA = vol.Schema(
 )
 
 
-def _product_status(enabled: bool, product: str) -> str:
+def _product_status(check: CapabilityCheck, capability: Capability, product: str) -> str:
     """Describe whether an optional API product is available."""
-    return "enabled" if enabled else f'not available (add "{product}" to your application)'
+    if capability in check.available:
+        return "enabled"
+    if capability in check.unknown:
+        return "could not be checked right now"
+    return f'not available (add "{product}" to your application)'
 
 
 class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -45,7 +49,7 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialise the flow."""
         self._api_key: str | None = None
-        self._capabilities: frozenset[Capability] = frozenset()
+        self._capabilities = CapabilityCheck(available=frozenset())
 
     @classmethod
     @callback
@@ -58,18 +62,19 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_STOP_BOARD: StopBoardSubentryFlow,
         }
 
-    async def _validate(self, api_key: str) -> tuple[str | None, frozenset[Capability]]:
+    async def _validate(self, api_key: str) -> tuple[str | None, CapabilityCheck]:
         """Return (error key, capabilities) for an API key."""
         provider = TfnswProvider(self.hass, api_key)
+        none = CapabilityCheck(available=frozenset())
         try:
             await provider.async_validate()
             return None, await provider.async_capabilities()
         except ProviderAuthError:
-            return "invalid_auth", frozenset()
+            return "invalid_auth", none
         except ProviderConnectionError:
-            return "cannot_connect", frozenset()
+            return "cannot_connect", none
         except ProviderError:
-            return "unknown", frozenset()
+            return "unknown", none
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the API key."""
@@ -97,16 +102,18 @@ class TransitCommuteConfigFlow(ConfigFlow, domain=DOMAIN):
         """Show which optional products the key can use, then create the entry."""
         if user_input is not None:
             return self.async_create_entry(title="TfNSW", data={CONF_API_KEY: self._api_key})
-        caps = self._capabilities
+        check = self._capabilities
         return self.async_show_form(
             step_id="products",
             description_placeholders={
                 "live_map": _product_status(
-                    Capability.VEHICLE_POSITIONS in caps,
+                    check,
+                    Capability.VEHICLE_POSITIONS,
                     "Public Transport - Realtime Vehicle Positions",
                 ),
                 "route_outlines": _product_status(
-                    Capability.ROUTE_SHAPES in caps,
+                    check,
+                    Capability.ROUTE_SHAPES,
                     "Public Transport - Timetables - For Realtime",
                 ),
             },

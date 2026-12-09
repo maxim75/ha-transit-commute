@@ -16,6 +16,7 @@ from custom_components.transit_commute.coordinator import JourneySnapshot
 from custom_components.transit_commute.models import (
     Alert,
     Capability,
+    CapabilityCheck,
     Departure,
     Leg,
     Mode,
@@ -143,6 +144,7 @@ class FakeProvider:
     def __init__(self) -> None:
         """Start with every capability and no data."""
         self.capabilities: frozenset[Capability] = frozenset(Capability)
+        self.unknown_capabilities: frozenset[Capability] = frozenset()
         self.stops: list[Place] = []
         self.nearby: list[Place] = []
         self.options: list[TripOption] = []
@@ -160,9 +162,12 @@ class FakeProvider:
     async def async_validate(self) -> None:
         self._record("async_validate", (), {})
 
-    async def async_capabilities(self) -> frozenset[Capability]:
+    async def async_capabilities(self) -> CapabilityCheck:
         self._record("async_capabilities", (), {})
-        return self.capabilities
+        return CapabilityCheck(
+            available=self.capabilities - self.unknown_capabilities,
+            unknown=self.unknown_capabilities,
+        )
 
     async def async_search_stops(self, query: str, limit: int = 10) -> list[Place]:
         self._record("async_search_stops", (query,), {"limit": limit})

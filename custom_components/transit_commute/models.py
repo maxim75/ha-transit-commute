@@ -37,6 +37,19 @@ class Capability(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class CapabilityCheck:
+    """The result of probing a key's products.
+
+    `available` holds what the probe confirmed. `unknown` holds optional
+    products that could not be checked this time (a network or server
+    error), so callers can tell them from products the key lacks.
+    """
+
+    available: frozenset[Capability]
+    unknown: frozenset[Capability] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class Place:
     """A stop or platform."""
 

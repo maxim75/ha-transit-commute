@@ -367,10 +367,19 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
 
 
 @callback
-def async_update_product_issues(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
-    """Raise or clear a repair issue for each optional product."""
+def async_update_product_issues(
+    hass: HomeAssistant,
+    entry: TransitCommuteConfigEntry,
+    unknown: frozenset[Capability] = frozenset(),
+) -> None:
+    """Raise or clear a repair issue for each optional product.
+
+    Products that could not be checked keep whatever issue state they had.
+    """
     capabilities = entry.runtime_data.capabilities
     for capability, key in OPTIONAL_PRODUCTS.items():
+        if capability in unknown:
+            continue
         issue_id = f"{key}_{entry.entry_id}"
         if capability in capabilities:
             ir.async_delete_issue(hass, DOMAIN, issue_id)
@@ -394,11 +403,12 @@ def async_delete_product_issues(hass: HomeAssistant, entry_id: str) -> None:
 
 
 async def async_check_capabilities(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
-    """Re-check the key's products; keep the previous ones on provider errors."""
+    """Re-check the key's products; keep the previous value of any not checked."""
     data = entry.runtime_data
     try:
-        data.capabilities = await data.provider.async_capabilities()
+        check = await data.provider.async_capabilities()
     except ProviderError as err:
         _LOGGER.warning("Could not re-check the API key's products: %s", err)
         return
-    async_update_product_issues(hass, entry)
+    data.capabilities = check.available | (data.capabilities & check.unknown)
+    async_update_product_issues(hass, entry, check.unknown)

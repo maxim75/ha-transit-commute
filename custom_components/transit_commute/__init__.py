@@ -80,7 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
     provider = TfnswProvider(hass, entry.data[CONF_API_KEY])
     try:
         await provider.async_validate()
-        capabilities = await provider.async_capabilities()
+        check = await provider.async_capabilities()
     except ProviderAuthError as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except ProviderError as err:
@@ -88,7 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
 
     data = TransitCommuteData(
         provider,
-        capabilities,
+        check.available,
         AlertsCoordinator(
             hass,
             entry,
@@ -108,15 +108,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         if sub.subentry_type == SUBENTRY_STOP_BOARD
     }
 
-    # Alerts first, so the journeys' first snapshots see them.
-    for coordinator in (data.alerts, *data.journeys.values(), *data.boards.values()):
+    # Alerts first, so the journeys' first snapshots see them. Alerts are
+    # optional: a failed fetch must not hold up the entry.
+    await data.alerts.async_refresh()
+    for coordinator in (*data.journeys.values(), *data.boards.values()):
         await coordinator.async_config_entry_first_refresh()
     # No entity listens to the alerts; keep them polling for the journeys.
     entry.async_on_unload(data.alerts.async_add_listener(lambda: None))
 
-    # Setup has just fetched the products, so raise issues from those; the
-    # daily re-check fetches them again.
-    async_update_product_issues(hass, entry)
+    # Setup has just fetched the products, so raise issues from those (not
+    # for products that could not be checked); the daily re-check fetches
+    # them again.
+    async_update_product_issues(hass, entry, check.unknown)
 
     async def _async_recheck(_now: datetime) -> None:
         await async_check_capabilities(hass, entry)

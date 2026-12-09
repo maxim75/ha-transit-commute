@@ -167,24 +167,64 @@ async def test_capabilities_probe(hass):
         vehicle_positions=APIError("x", status_code=403),
         download_schedule=ScheduleTooLargeError("big"),
     )
-    caps = await p.async_capabilities()
-    assert Capability.VEHICLE_POSITIONS not in caps
-    assert Capability.ROUTE_SHAPES in caps
-    assert Capability.TRIP_PLANNER in caps
+    check = await p.async_capabilities()
+    assert Capability.VEHICLE_POSITIONS not in check.available
+    assert Capability.ROUTE_SHAPES in check.available
+    assert Capability.TRIP_PLANNER in check.available
+    assert check.unknown == frozenset()
 
 
 async def test_capabilities_all_products(hass):
     p, _ = provider(hass, vehicle_positions=[], download_schedule=None)
-    caps = await p.async_capabilities()
-    assert {Capability.VEHICLE_POSITIONS, Capability.ROUTE_SHAPES} <= caps
+    check = await p.async_capabilities()
+    assert {Capability.VEHICLE_POSITIONS, Capability.ROUTE_SHAPES} <= check.available
+    assert check.unknown == frozenset()
 
 
 async def test_capabilities_no_products(hass):
     denied = APIError("x", status_code=401)
     p, _ = provider(hass, vehicle_positions=denied, download_schedule=denied)
-    caps = await p.async_capabilities()
-    assert Capability.ROUTE_SHAPES not in caps
-    assert Capability.ALERTS in caps
+    check = await p.async_capabilities()
+    assert Capability.ROUTE_SHAPES not in check.available
+    assert Capability.ALERTS in check.available
+    assert check.unknown == frozenset()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        APIError("x", status_code=500),
+        APIError("x", status_code=404),
+        NetworkError("timeout"),
+        RateLimitError("x", retry_after=7),
+        OSError("disk"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("method", "capability"),
+    [
+        ("vehicle_positions", Capability.VEHICLE_POSITIONS),
+        ("download_schedule", Capability.ROUTE_SHAPES),
+    ],
+)
+async def test_capability_probe_failure_is_unknown(hass, failure, method, capability):
+    p, _ = provider(hass, **{"vehicle_positions": [], "download_schedule": None, method: failure})
+    check = await p.async_capabilities()
+    assert check.unknown == {capability}
+    assert capability not in check.available
+    other = ({Capability.VEHICLE_POSITIONS, Capability.ROUTE_SHAPES} - {capability}).pop()
+    assert other in check.available
+
+
+async def test_schedule_probe_path_unique_per_provider(hass):
+    p1, stub1 = provider(hass, vehicle_positions=[], download_schedule=None)
+    p2, stub2 = provider(hass, vehicle_positions=[], download_schedule=None)
+    await p1.async_capabilities()
+    await p2.async_capabilities()
+    dest1 = stub1.calls["download_schedule"][0][1]
+    dest2 = stub2.calls["download_schedule"][0][1]
+    assert dest1 != dest2
+    assert Path(dest1).name.startswith("transit_commute_probe_")
 
 
 async def test_nearby_rounds_coordinates_and_filters(hass):

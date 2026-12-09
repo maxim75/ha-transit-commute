@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
+import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,13 +32,24 @@ from tfnsw_trip_planner.models import (
 )
 
 from ..const import NEARBY_RADIUS_M
-from ..models import Alert, Capability, Departure, Leg, Mode, Place, TripOption
+from ..models import (
+    Alert,
+    Capability,
+    CapabilityCheck,
+    Departure,
+    Leg,
+    Mode,
+    Place,
+    TripOption,
+)
 from . import (
     ProviderAuthError,
     ProviderConnectionError,
     ProviderError,
     ProviderRateLimitError,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 _MODES: dict[TransportMode, Mode] = {
     TransportMode.TRAIN: Mode.TRAIN,
@@ -184,8 +198,32 @@ class TfnswProvider:
         """Check the key with a minimal search."""
         await self._call(self._client.find_stop, "Central", max_results=1)
 
-    async def async_capabilities(self) -> frozenset[Capability]:
-        """Probe which products the key can use."""
+    async def _probe_vehicle_positions(self) -> None:
+        await self._call(self._client.vehicle_positions, _PROBE_PATH)
+
+    def _download_probe(self) -> None:
+        """Fetch one byte of the probe schedule to a temp file; runs in the executor."""
+        dest = Path(tempfile.gettempdir()) / f"transit_commute_probe_{os.getpid()}_{id(self):x}.zip"
+        try:
+            self._client.download_schedule(_PROBE_PATH, dest, max_bytes=1, chunk_size=1024)
+        finally:
+            with contextlib.suppress(OSError):
+                dest.unlink(missing_ok=True)
+
+    async def _probe_schedule(self) -> None:
+        try:
+            await self._call(self._download_probe)
+        except ProviderError as err:
+            # Too large means the key may download it.
+            if not isinstance(err.__cause__, ScheduleTooLargeError):
+                raise
+
+    async def async_capabilities(self) -> CapabilityCheck:
+        """Probe which products the key can use.
+
+        A rejected key (401/403) means the product is missing. Any other
+        failure leaves the product unknown: it never fails the caller.
+        """
         caps = {
             Capability.TRIP_PLANNER,
             Capability.REALTIME_TIMES,
@@ -193,31 +231,22 @@ class TfnswProvider:
             Capability.ALERTS,
             Capability.CAR_GUIDANCE,
         }
-        try:
-            await self._call(self._client.vehicle_positions, _PROBE_PATH)
-            caps.add(Capability.VEHICLE_POSITIONS)
-        except ProviderAuthError:
-            pass
-        dest = Path(tempfile.gettempdir()) / "transit_commute_probe.zip"
-        try:
-            await self._call(
-                self._client.download_schedule,
-                _PROBE_PATH,
-                dest,
-                max_bytes=1,
-                chunk_size=1024,
-            )
-            caps.add(Capability.ROUTE_SHAPES)
-        except ProviderAuthError:
-            pass
-        except ProviderError as err:
-            if isinstance(err.__cause__, ScheduleTooLargeError):
-                caps.add(Capability.ROUTE_SHAPES)
-            else:
-                raise
-        finally:
-            await self._hass.async_add_executor_job(lambda: dest.unlink(missing_ok=True))
-        return frozenset(caps)
+        unknown: set[Capability] = set()
+        probes: tuple[tuple[Capability, Callable[[], Awaitable[None]]], ...] = (
+            (Capability.VEHICLE_POSITIONS, self._probe_vehicle_positions),
+            (Capability.ROUTE_SHAPES, self._probe_schedule),
+        )
+        for capability, probe in probes:
+            try:
+                await probe()
+            except ProviderAuthError:
+                continue
+            except (ProviderError, OSError) as err:
+                _LOGGER.warning("Could not check the %s product right now: %s", capability, err)
+                unknown.add(capability)
+                continue
+            caps.add(capability)
+        return CapabilityCheck(available=frozenset(caps), unknown=frozenset(unknown))
 
     async def async_search_stops(self, query: str, limit: int = 10) -> list[Place]:
         """Search stops by name."""

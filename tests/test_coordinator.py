@@ -5,7 +5,7 @@ from datetime import timedelta
 from types import MappingProxyType
 
 import pytest
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigSubentry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState, ConfigSubentry
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -516,3 +516,47 @@ async def test_usual_option_refetched_once_departed(hass, fake_provider, freezer
     await coord.async_refresh()
     assert len(_calls(fake_provider, "async_plan", realtime=False)) == 2
     assert coord.data.impact_minutes == 10  # usual is now the 08:20, arriving 08:40
+
+
+async def test_capability_recheck_unknown_keeps_previous_value(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.capabilities = frozenset(Capability) - {Capability.ROUTE_SHAPES}
+    entry = await setup_entry(hass)
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, f"missing_route_shapes_{entry.entry_id}")
+
+    # Both optional products can't be checked: each keeps its previous value
+    # and its issue state.
+    fake_provider.capabilities = frozenset(Capability)
+    fake_provider.unknown_capabilities = frozenset(
+        {Capability.ROUTE_SHAPES, Capability.VEHICLE_POSITIONS}
+    )
+    freezer.tick(CAPABILITY_INTERVAL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    caps = entry.runtime_data.capabilities
+    assert Capability.VEHICLE_POSITIONS in caps and Capability.ROUTE_SHAPES not in caps
+    assert registry.async_get_issue(DOMAIN, f"missing_route_shapes_{entry.entry_id}")
+    assert registry.async_get_issue(DOMAIN, f"missing_vehicle_positions_{entry.entry_id}") is None
+
+
+async def test_unknown_product_at_setup_raises_no_issue(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T12:00:00+11:00")
+    fake_provider.capabilities = frozenset(Capability) - {Capability.VEHICLE_POSITIONS}
+    fake_provider.unknown_capabilities = frozenset({Capability.ROUTE_SHAPES})
+    entry = await setup_entry(hass)
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, f"missing_route_shapes_{entry.entry_id}") is None
+    assert registry.async_get_issue(DOMAIN, f"missing_vehicle_positions_{entry.entry_id}")
+    assert Capability.ROUTE_SHAPES not in entry.runtime_data.capabilities
+
+
+async def test_alerts_failure_at_setup_does_not_block_entry(hass, fake_provider, freezer):
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = [bus(T(8, 10), T(8, 30))]
+    fake_provider.raise_on["async_alerts"] = ProviderConnectionError("down")
+    coord = await setup_journey(hass, fake_provider)
+    assert coord.config_entry.state is ConfigEntryState.LOADED
+    assert _calls(fake_provider, "async_alerts")
+    assert coord.data.active and coord.data.next_departure == T(8, 10)
+    assert coord.data.alerts == ()
