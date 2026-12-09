@@ -56,8 +56,8 @@ export interface Option {
 export interface Alert {
   id: string;
   title: string;
-  url: string | null;
-  priority: string | number | null;
+  url: string;
+  priority: string;
   counts: boolean;
 }
 
@@ -111,15 +111,15 @@ export interface JourneyDetails {
   next_active: string | null;
   status: string;
   leave_by: string | null;
-  walk_minutes: number | null;
+  walk_minutes: number;
   walk_source: string | null;
   delay_minutes: number | null;
-  connection_risk: boolean | string | null;
+  connection_risk: boolean;
   impact_minutes: number | null;
   min_transfer_minutes: number;
   options: Option[];
   alerts: Alert[];
-  updated: string | null;
+  updated: string;
   capabilities: string[];
   geometry: Geometry | null;
   tracking: Tracking | null;

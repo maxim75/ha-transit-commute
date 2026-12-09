@@ -36,10 +36,10 @@ export class TransitCommuteCard extends LitElement {
   static async getStubConfig(hass: HomeAssistant): Promise<Partial<CardConfig>> {
     let items: ListItem[] = [];
     try {
-      const res = await hass.callWS<ListItem[] | { items: ListItem[] }>({
+      const res = await hass.callWS<{ items: ListItem[] }>({
         type: "transit_commute/list",
       });
-      items = Array.isArray(res) ? res : (res?.items ?? []);
+      items = res?.items ?? [];
     } catch {
       items = [];
     }
