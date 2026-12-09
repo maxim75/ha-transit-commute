@@ -101,9 +101,14 @@ class TimetableStore:
     async def async_load(self) -> None:
         """Load the stored bundles and routes."""
         data = await self._store.async_load()
-        self._bundles = dict(data["bundles"]) if data else {}
-        self._routes = dict(data["routes"]) if data else {}
-        self._outlines = {rid: _outline_from_json(rid, r) for rid, r in self._routes.items()}
+        try:
+            bundles = dict(data["bundles"]) if data else {}
+            routes = dict(data["routes"]) if data else {}
+            outlines = {rid: _outline_from_json(rid, r) for rid, r in routes.items()}
+        except KeyError, TypeError, IndexError, ValueError:
+            _LOGGER.warning("Ignoring malformed stored timetable data")
+            bundles, routes, outlines = {}, {}, {}
+        self._bundles, self._routes, self._outlines = bundles, routes, outlines
 
     async def _async_save(self) -> None:
         await self._store.async_save({"bundles": self._bundles, "routes": self._routes})
@@ -146,12 +151,14 @@ class TimetableStore:
             wanted = self._wanted()
             todo = {b: r for b, r in wanted.items() if force or self._is_due(b, r, now)}
             too_large = False
+            succeeded = False
             changed = False
             for index, (bundle, refs) in enumerate(todo.items()):
                 if index:
                     await asyncio.sleep(BUNDLE_PAUSE.total_seconds())
                 try:
                     changed |= await self._async_download(bundle, refs, force=force, now=now)
+                    succeeded = True
                 except ProviderTooLargeError:
                     too_large = True
                     _LOGGER.warning("Timetable bundle %s is too large for the free disk", bundle)
@@ -166,7 +173,7 @@ class TimetableStore:
                     )
                 except (ProviderError, OSError) as err:
                     _LOGGER.warning("Could not refresh timetable bundle %s: %s", bundle, err)
-            if not too_large:
+            if succeeded and not too_large:
                 ir.async_delete_issue(self._hass, DOMAIN, f"timetable_disk_space_{self._entry_id}")
             changed |= self._prune()
             if changed:
@@ -184,11 +191,17 @@ class TimetableStore:
             if force or new_lines or record is None
             else BundleVersion(record["etag"], record["last_modified"])
         )
-        tmpdir = await self._hass.async_add_executor_job(
-            lambda: tempfile.mkdtemp(prefix="transit_commute_")
-        )
+
+        def make_tmpdir() -> tuple[str, int]:
+            path = tempfile.mkdtemp(prefix="transit_commute_")
+            try:
+                return path, _free_bytes(path) // DISK_HEADROOM
+            except BaseException:
+                shutil.rmtree(path, ignore_errors=True)
+                raise
+
+        tmpdir, max_bytes = await self._hass.async_add_executor_job(make_tmpdir)
         try:
-            max_bytes = _free_bytes(tmpdir) // DISK_HEADROOM
             dest = Path(tmpdir) / "bundle.zip"
             fetched = await self._provider.async_fetch_bundle(
                 bundle, dest, version=version, max_bytes=max_bytes
@@ -229,7 +242,14 @@ class TimetableStore:
             del self._outlines[rid]
         for bundle in stale_bundles:
             del self._bundles[bundle]
-        return bool(stale_routes or stale_bundles)
+        trimmed = False
+        for bundle, record in self._bundles.items():
+            keep = {ref.line_id for ref in wanted[bundle]}
+            lines = [line for line in record["lines"] if line in keep]
+            if lines != record["lines"]:
+                record["lines"] = lines
+                trimmed = True
+        return bool(stale_routes or stale_bundles or trimmed)
 
     async def async_prune(self) -> None:
         """Drop routes and bundles no journey wants any more."""

@@ -210,7 +210,7 @@ async def test_store_survives_reload(hass, hass_storage, store, fake, configs):
     await again.async_load()
     assert again.outline_for_trip("t1")[1] == "S1"
     assert again.due_bundles(timetable.dt_util.utcnow()) == {}
-    assert again.outlines_for("nsw:2459")[0].shape_stops["S1"][0].name == "A"
+    assert again.outlines_for("nsw:2459")[0] == OUTLINE
 
 
 async def test_remove_deletes_storage(hass, hass_storage, store):
@@ -218,3 +218,43 @@ async def test_remove_deletes_storage(hass, hass_storage, store):
     assert "transit_commute.e1.routes" in hass_storage
     await store.async_remove()
     assert "transit_commute.e1.routes" not in hass_storage
+
+
+def _cfg(ref):
+    return JourneyConfig.from_data(
+        {**JOURNEY_DATA, "allowed_lines": [], "journey_lines": [], "line_refs": [ref.to_dict()]}
+    )
+
+
+async def test_pruned_line_wanted_again_is_refetched(hass, store, fake, configs):
+    other = LineRef(Mode.BUS, "440", "nsw:74440")
+    fake.bundles["440"] = "buses"
+    configs.append(_cfg(other))
+    await store.async_refresh()
+    assert len(_fetches(fake)) == 1
+    removed = configs.pop(0)
+    await store.async_prune()
+    assert store.outlines_for("nsw:2459") == []
+    configs.insert(0, removed)
+    await store.async_refresh()
+    assert len(_fetches(fake)) == 2
+    assert store.outlines_for("nsw:2459") != []
+
+
+async def test_all_failed_run_keeps_disk_issue(hass, store, fake):
+    fake.fetch_result = ProviderTooLargeError("big")
+    await store.async_refresh()
+    fake.fetch_result = ProviderError("boom")
+    await store.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "timetable_disk_space_e1") is not None
+
+
+async def test_malformed_stored_payload_loads_empty(hass, hass_storage, store):
+    hass_storage["transit_commute.e1.routes"] = {
+        "version": 1,
+        "key": "transit_commute.e1.routes",
+        "data": {"bundles": {}, "routes": {"R": {"line_id": "x"}}},
+    }
+    await store.async_load()
+    assert store.outlines_for("x") == []
+    assert store.outline_for_trip("t1") is None
