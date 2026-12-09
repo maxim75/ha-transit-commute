@@ -34,12 +34,12 @@ def catchable_options(
     kept: list[TripOption] = []
     cancelled: list[TripOption] = []
     for option in options:
-        departure = option.departure
-        if departure is None:
-            continue
+        start = option.start
+        if option.departure is None or start is None:
+            continue  # nothing to catch
         if allowed_lines and not option.line_ids <= allowed_lines:
             continue
-        if departure - walk < now:
+        if start - walk < now:  # a leading walk leg must be caught too
             continue
         (cancelled if option.is_cancelled else kept).append(option)
     kept.sort(key=lambda o: o.departure)  # type: ignore[arg-type,return-value]
@@ -50,11 +50,11 @@ def catchable_options(
 
 
 def leave_by(option: TripOption, walk_minutes: int) -> datetime | None:
-    """When to leave to catch the option."""
-    departure = option.departure
-    if departure is None:
+    """When to leave to catch the option, a leading walk leg included."""
+    start = option.start
+    if option.departure is None or start is None:
         return None
-    return departure - timedelta(minutes=walk_minutes)
+    return start - timedelta(minutes=walk_minutes)
 
 
 def arrival_delay_minutes(option: TripOption) -> int | None:
@@ -93,14 +93,14 @@ def journey_status(
     """Resolve the journey status by precedence."""
     if not active:
         return Status.INACTIVE
-    if not options:
-        return Status.NO_SERVICE
     if cancelled_ahead:
         return Status.CANCELLED
+    if not options:
+        return Status.NO_SERVICE
     if disrupted:
         return Status.DISRUPTED
     if delay_minutes is not None and delay_minutes >= LATE_MINUTES:
         return Status.LATE
-    if not options[0].is_realtime:
+    if not options[0].departure_is_realtime:  # the leg leave-by rests on
         return Status.SCHEDULED_ONLY
     return Status.ON_TIME

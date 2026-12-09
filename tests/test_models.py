@@ -13,7 +13,22 @@ def test_option_departure_skips_leading_walk():
     assert opt.arrival == T(8, 30)
     assert opt.line_ids == {"nsw:74440"}
     assert opt.is_realtime
+    assert opt.departure_is_realtime
+    assert opt.start == T(8, 0)  # the walk leg's start
     assert not opt.is_cancelled
+
+
+def test_option_start_without_walk_is_departure():
+    opt = make_option(make_leg(dep=T(8, 5), dep_est=T(8, 6)))
+    assert opt.start == T(8, 6) == opt.departure
+
+
+def test_departure_is_realtime_uses_first_transit_leg():
+    first = make_leg(dep=T(8, 5), arr=T(8, 15))
+    second = make_leg(mode=Mode.TRAIN, dep=T(8, 20), dep_est=T(8, 21))
+    opt = make_option(first, second)
+    assert opt.is_realtime
+    assert not opt.departure_is_realtime
 
 
 def test_option_cancelled_transit_leg():

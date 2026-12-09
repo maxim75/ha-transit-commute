@@ -108,6 +108,25 @@ def test_leave_by():
     assert leave_by(bus(T(8, 10), T(8, 30), dep_est=T(8, 12)), 5) == T(8, 7)
 
 
+def _walk_then_bus(walk_start, bus_dep):
+    walk = make_leg(mode=Mode.WALK, line=None, line_id=None, dep=walk_start, arr=bus_dep)
+    return make_option(walk, make_leg(dep=bus_dep, arr=T(8, 40)))
+
+
+def test_leave_by_includes_leading_walk_leg():
+    option = _walk_then_bus(T(8, 16), T(8, 20))
+    assert leave_by(option, 5) == T(8, 11)
+
+
+def test_catchable_counts_leading_walk_leg():
+    # Bus at 8:20 after a 4-minute walk from 8:16: leave by 8:11 with 5 min to the stop.
+    option = _walk_then_bus(T(8, 16), T(8, 20))
+    kept, _ = catchable_options([option], now=T(8, 12), walk_minutes=5, allowed_lines=frozenset())
+    assert kept == ()
+    kept, _ = catchable_options([option], now=T(8, 11), walk_minutes=5, allowed_lines=frozenset())
+    assert kept == (option,)
+
+
 def test_leave_by_walk_only_is_none():
     walk = make_option(make_leg(mode=Mode.WALK, line=None, line_id=None))
     assert leave_by(walk, 5) is None
@@ -159,13 +178,21 @@ def _opt(realtime):
     return bus(T(8, 10), T(8, 30), dep_est=T(8, 10) if realtime else None)
 
 
+def _live_later_leg():
+    """The first transit leg is timetabled; only the second has live data."""
+    return make_option(
+        make_leg(dep=T(8, 10), arr=T(8, 20)),
+        make_leg(mode=Mode.TRAIN, line_id="nsw:020T1", dep=T(8, 25), dep_est=T(8, 26)),
+    )
+
+
 @pytest.mark.parametrize(
     ("kwargs", "status"),
     [
         ({"active": False, "options": [_opt(True)]}, Status.INACTIVE),
         ({"active": False, "options": []}, Status.INACTIVE),
         ({"options": []}, Status.NO_SERVICE),
-        ({"options": [], "cancelled_ahead": True}, Status.NO_SERVICE),
+        ({"options": [], "cancelled_ahead": True}, Status.CANCELLED),
         ({"cancelled_ahead": True}, Status.CANCELLED),
         ({"cancelled_ahead": True, "disrupted": True}, Status.CANCELLED),
         ({"disrupted": True}, Status.DISRUPTED),
@@ -174,6 +201,7 @@ def _opt(realtime):
         ({"delay_minutes": 2}, Status.ON_TIME),
         ({"delay_minutes": 5, "options": [_opt(False)]}, Status.LATE),
         ({"options": [_opt(False)]}, Status.SCHEDULED_ONLY),
+        ({"options": [_live_later_leg()]}, Status.SCHEDULED_ONLY),
         ({}, Status.ON_TIME),
     ],
 )

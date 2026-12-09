@@ -131,6 +131,15 @@ class TripOption:
         return legs[0].departure if legs else None
 
     @property
+    def start(self) -> datetime | None:
+        """Departure of the first leg, a leading walk included.
+
+        Falls back to the first transit leg if the first leg has no time.
+        """
+        first = self.legs[0].departure if self.legs else None
+        return first or self.departure
+
+    @property
     def arrival(self) -> datetime | None:
         """Arrival of the last leg."""
         return self.legs[-1].arrival if self.legs else None
@@ -139,6 +148,12 @@ class TripOption:
     def is_realtime(self) -> bool:
         """Whether any transit leg has live data."""
         return any(leg.is_realtime for leg in self.transit_legs)
+
+    @property
+    def departure_is_realtime(self) -> bool:
+        """Whether the first transit leg, the one leave-by rests on, has live data."""
+        legs = self.transit_legs
+        return legs[0].is_realtime if legs else False
 
     @property
     def is_cancelled(self) -> bool:
