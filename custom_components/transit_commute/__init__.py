@@ -26,6 +26,7 @@ from .coordinator import (
     AlertsCoordinator,
     BoardCoordinator,
     JourneyCoordinator,
+    VehiclesCoordinator,
     async_check_capabilities,
     async_delete_product_issues,
     async_update_product_issues,
@@ -107,12 +108,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         {},
         {},
         None,  # type: ignore[arg-type]  # set below, once it can see `data`
+        None,  # type: ignore[arg-type]  # likewise
     )
     data.timetables = TimetableStore(
         hass,
         entry,
         provider,
         lambda: [journey.config for journey in data.journeys.values()],
+        lambda: data.capabilities,
+    )
+    data.vehicles = VehiclesCoordinator(
+        hass,
+        entry,
+        provider,
+        lambda: data.journeys,
+        data.timetables,
         lambda: data.capabilities,
     )
     entry.runtime_data = data
@@ -130,6 +140,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
     await data.alerts.async_refresh()
     for coordinator in (*data.journeys.values(), *data.boards.values()):
         await coordinator.async_config_entry_first_refresh()
+    # Vehicles are optional and never block setup: async_refresh() swallows errors.
+    await data.vehicles.async_refresh()
     # No entity listens to the alerts; keep them polling for the journeys.
     entry.async_on_unload(data.alerts.async_add_listener(lambda: None))
 

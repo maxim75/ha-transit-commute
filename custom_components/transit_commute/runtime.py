@@ -11,7 +11,12 @@ from .models import Capability
 from .providers import Provider
 
 if TYPE_CHECKING:
-    from .coordinator import AlertsCoordinator, BoardCoordinator, JourneyCoordinator
+    from .coordinator import (
+        AlertsCoordinator,
+        BoardCoordinator,
+        JourneyCoordinator,
+        VehiclesCoordinator,
+    )
     from .timetable import TimetableStore
 
 
@@ -28,6 +33,7 @@ class TransitCommuteData:
     journeys: dict[str, JourneyCoordinator]
     boards: dict[str, BoardCoordinator]
     timetables: TimetableStore
+    vehicles: VehiclesCoordinator
 
 
 type TransitCommuteConfigEntry = ConfigEntry[TransitCommuteData]

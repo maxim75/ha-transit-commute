@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -24,11 +24,13 @@ from .const import (
     PORTAL_URL,
     STALE_AFTER,
     USUAL_OPTION_TTL,
+    VEHICLE_INTERVAL,
     WINDOW_LEAD,
 )
 from .disruption import impact_minutes, journey_keys, split_alerts
+from .geometry import approximate_outline, pick_outline, stops_away
 from .journey_config import JourneyConfig, StopBoardConfig
-from .models import Alert, Capability, Departure, TripOption
+from .models import Alert, Capability, Departure, LineRef, TripOption
 from .planning import (
     Status,
     arrival_delay_minutes,
@@ -41,6 +43,10 @@ from .position import resolve_walk, suppressed_by_zone
 from .providers import Provider, ProviderAuthError, ProviderError, ProviderRateLimitError
 from .runtime import TransitCommuteConfigEntry
 from .schedule import is_active, next_start, window_bounds
+
+if TYPE_CHECKING:
+    from .timetable import TimetableStore
+    from .tracking import TrackedTrip, Tracking
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -372,6 +378,89 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         self._fetched_at = dt_util.utcnow()
         lines = self.config.lines
         return tuple(d for d in departures if not lines or d.line_id in lines)
+
+
+class VehiclesCoordinator(_ProviderCoordinator["dict[str, Tracking]"]):
+    """Follows each journey's next vehicle, calling a feed only when a trip needs it."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: TransitCommuteConfigEntry,
+        provider: Provider,
+        journeys: Callable[[], Mapping[str, JourneyCoordinator]],
+        timetables: TimetableStore,
+        capabilities: Callable[[], frozenset[Capability]],
+    ) -> None:
+        super().__init__(
+            hass, entry, provider, name=f"{DOMAIN} vehicles", interval=VEHICLE_INTERVAL
+        )
+        self._journeys = journeys
+        self._timetables = timetables
+        self._capabilities = capabilities
+        self._trips: dict[str, TrackedTrip] = {}
+
+    def _stale_data(self) -> dict[str, Tracking] | None:
+        if self.data is None:
+            return None
+        if self._last_success is None or dt_util.utcnow() - self._last_success > STALE_AFTER:
+            return None
+        return self.data
+
+    async def _async_fetch(self) -> dict[str, Tracking]:
+        # Imported here: tracking imports this module for JourneySnapshot.
+        from .tracking import Tracking, match_vehicles, observe, select_trip
+
+        now = dt_util.now()
+        trips: dict[str, TrackedTrip] = {}
+        for sid, coord in self._journeys().items():
+            if (trip := select_trip(self._trips.get(sid), coord.data, now)) is not None:
+                trips[sid] = trip
+        if not trips:
+            self._trips = {}
+            return {}
+
+        feeds_of: dict[str, tuple[str, ...]] = {}
+        for sid, trip in trips.items():
+            ref = LineRef.of_leg(trip.leg)
+            feeds_of[sid] = self.provider.vehicle_feeds(ref) if ref is not None else ()
+        fetched: dict[str, list] = {}
+        if Capability.VEHICLE_POSITIONS in self._capabilities():
+            for feeds in feeds_of.values():
+                for feed in feeds:
+                    if feed not in fetched:
+                        fetched[feed] = await self.provider.async_vehicles(feed)
+
+        result: dict[str, Tracking] = {}
+        new_trips: dict[str, TrackedTrip] = {}
+        for sid, trip in trips.items():
+            leg = trip.leg
+            vehicles = [v for feed in feeds_of[sid] for v in fetched.get(feed, ())]
+            vehicle, others = match_vehicles(trip.trip_id, vehicles)
+            outline = pick_outline(
+                leg,
+                self._timetables.outline_for_trip(trip.trip_id),
+                self._timetables.outlines_for(leg.line_id) if leg.line_id else [],
+            ) or approximate_outline(leg)
+            away = None
+            if vehicle is not None and outline is not None and not outline.approximate:
+                away = stops_away(outline.stops, leg.origin, vehicle.latitude, vehicle.longitude)
+            owner = self._journeys()[sid].config.owner
+            person = self.hass.states.get(owner) if owner else None
+            trip = observe(trip, vehicle, person, away, now)
+            new_trips[sid] = trip
+            result[sid] = Tracking(
+                trip_id=trip.trip_id,
+                leg=trip.leg,
+                vehicle=vehicle,
+                others=others,
+                outline=outline,
+                stops_away=away,
+                approaching=trip.approaching,
+                boarded=trip.boarded,
+            )
+        self._trips = new_trips
+        return result
 
 
 @callback
