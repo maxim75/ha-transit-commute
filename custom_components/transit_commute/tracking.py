@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from homeassistant.core import State
 
@@ -17,10 +18,12 @@ from .const import (
     MAX_ROUTE_VEHICLES,
     TRACKING_HORIZON,
 )
-from .coordinator import JourneySnapshot
 from .geometry import Outline
 from .models import Leg, Vehicle
 from .position import distance_m, gps_position
+
+if TYPE_CHECKING:
+    from .coordinator import JourneySnapshot
 
 
 @dataclass(frozen=True, slots=True)

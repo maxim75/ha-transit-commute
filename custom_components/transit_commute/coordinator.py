@@ -30,7 +30,7 @@ from .const import (
 from .disruption import impact_minutes, journey_keys, split_alerts
 from .geometry import approximate_outline, pick_outline, stops_away
 from .journey_config import JourneyConfig, StopBoardConfig
-from .models import Alert, Capability, Departure, LineRef, TripOption
+from .models import Alert, Capability, Departure, LineRef, TripOption, Vehicle
 from .planning import (
     Status,
     arrival_delay_minutes,
@@ -43,10 +43,10 @@ from .position import resolve_walk, suppressed_by_zone
 from .providers import Provider, ProviderAuthError, ProviderError, ProviderRateLimitError
 from .runtime import TransitCommuteConfigEntry
 from .schedule import is_active, next_start, window_bounds
+from .tracking import TrackedTrip, Tracking, match_vehicles, observe, select_trip
 
 if TYPE_CHECKING:
     from .timetable import TimetableStore
-    from .tracking import TrackedTrip, Tracking
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -380,7 +380,7 @@ class BoardCoordinator(_ProviderCoordinator[tuple[Departure, ...]]):
         return tuple(d for d in departures if not lines or d.line_id in lines)
 
 
-class VehiclesCoordinator(_ProviderCoordinator["dict[str, Tracking]"]):
+class VehiclesCoordinator(_ProviderCoordinator[dict[str, Tracking]]):
     """Follows each journey's next vehicle, calling a feed only when a trip needs it."""
 
     def __init__(
@@ -408,14 +408,13 @@ class VehiclesCoordinator(_ProviderCoordinator["dict[str, Tracking]"]):
         return self.data
 
     async def _async_fetch(self) -> dict[str, Tracking]:
-        # Imported here: tracking imports this module for JourneySnapshot.
-        from .tracking import Tracking, match_vehicles, observe, select_trip
-
         now = dt_util.now()
         trips: dict[str, TrackedTrip] = {}
+        owners: dict[str, str | None] = {}
         for sid, coord in self._journeys().items():
             if (trip := select_trip(self._trips.get(sid), coord.data, now)) is not None:
                 trips[sid] = trip
+                owners[sid] = coord.config.owner
         if not trips:
             self._trips = {}
             return {}
@@ -424,7 +423,7 @@ class VehiclesCoordinator(_ProviderCoordinator["dict[str, Tracking]"]):
         for sid, trip in trips.items():
             ref = LineRef.of_leg(trip.leg)
             feeds_of[sid] = self.provider.vehicle_feeds(ref) if ref is not None else ()
-        fetched: dict[str, list] = {}
+        fetched: dict[str, list[Vehicle]] = {}
         if Capability.VEHICLE_POSITIONS in self._capabilities():
             for feeds in feeds_of.values():
                 for feed in feeds:
@@ -445,7 +444,7 @@ class VehiclesCoordinator(_ProviderCoordinator["dict[str, Tracking]"]):
             away = None
             if vehicle is not None and outline is not None and not outline.approximate:
                 away = stops_away(outline.stops, leg.origin, vehicle.latitude, vehicle.longitude)
-            owner = self._journeys()[sid].config.owner
+            owner = owners[sid]
             person = self.hass.states.get(owner) if owner else None
             trip = observe(trip, vehicle, person, away, now)
             new_trips[sid] = trip

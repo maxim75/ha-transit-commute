@@ -4,9 +4,11 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from homeassistant.const import CONF_API_KEY
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.transit_commute.const import STALE_AFTER
+from custom_components.transit_commute.const import DOMAIN, STALE_AFTER
 from custom_components.transit_commute.models import (
     Capability,
     Place,
@@ -91,7 +93,7 @@ async def test_tracks_vehicle_of_best_option(hass, fake_provider):
     assert tracking.vehicle.trip_id == "2618621"
     assert tracking.outline is not None and not tracking.outline.approximate
     assert tracking.stops_away == 1
-    assert not tracking.approaching or tracking.stops_away <= 2
+    assert tracking.approaching
 
 
 async def test_one_call_per_feed(hass, fake_provider):
@@ -148,6 +150,7 @@ async def test_failed_cycle_does_not_advance_sticky_state(hass, fake_provider):
 
 async def test_zero_fix_vehicle_ignored(hass, fake_provider):
     entry = await start(hass, fake_provider)
+    store_outline(entry)
     fake_provider.vehicles = {"buses": [veh(lat=0.0, lon=0.0)]}
     await entry.runtime_data.vehicles.async_refresh()
     (tracking,) = entry.runtime_data.vehicles.data.values()
@@ -180,3 +183,47 @@ async def test_boarded_after_departure(hass, fake_provider, freezer):
     freezer.tick(timedelta(seconds=20))
     await vehicles.async_refresh()
     assert next(iter(vehicles.data.values())).boarded
+
+
+async def test_first_refresh_uses_stored_outline(hass, hass_storage, fake_provider):
+    stops = [["a", "a", -33.80, 151.0], ["b", "b", -33.81, 151.0], ["o", "o", -33.82, 151.0]]
+    hass_storage["transit_commute.e1.routes"] = {
+        "version": 1,
+        "key": "transit_commute.e1.routes",
+        "data": {
+            "bundles": {
+                "buses": {
+                    "etag": "e",
+                    "last_modified": None,
+                    "fetched": "2026-12-08T00:00:00+11:00",
+                    "lines": ["nsw:74440"],
+                }
+            },
+            "routes": {
+                "r": {
+                    "line_id": "nsw:74440",
+                    "bundle": "buses",
+                    "shapes": {"s": [[-33.80, 151.0], [-33.82, 151.0]]},
+                    "trip_shapes": {"2618621": "s"},
+                    "shape_stops": {"s": stops},
+                }
+            },
+        },
+    }
+    fake_provider.feeds = {"440": ("buses",)}
+    fake_provider.bundles = {"440": "buses"}
+    fake_provider.vehicles = {"buses": [veh()]}
+    fake_provider.options = [make_option(trip_leg())]
+    data = JOURNEY_DATA | {"line_refs": [{"mode": "bus", "line": "440", "line_id": "nsw:74440"}]}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="e1",
+        data={CONF_API_KEY: "abc"},
+        subentries_data=[journey_subentry(data)],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    (tracking,) = entry.runtime_data.vehicles.data.values()
+    assert tracking.outline is not None and not tracking.outline.approximate
+    assert tracking.stops_away == 1

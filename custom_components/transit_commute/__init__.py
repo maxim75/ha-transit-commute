@@ -117,14 +117,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         lambda: [journey.config for journey in data.journeys.values()],
         lambda: data.capabilities,
     )
-    data.vehicles = VehiclesCoordinator(
-        hass,
-        entry,
-        provider,
-        lambda: data.journeys,
-        data.timetables,
-        lambda: data.capabilities,
-    )
     entry.runtime_data = data
     data.journeys = _build_journeys(hass, entry, data.alerts)
     data.boards = {
@@ -140,8 +132,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
     await data.alerts.async_refresh()
     for coordinator in (*data.journeys.values(), *data.boards.values()):
         await coordinator.async_config_entry_first_refresh()
-    # Vehicles are optional and never block setup: async_refresh() swallows errors.
-    await data.vehicles.async_refresh()
     # No entity listens to the alerts; keep them polling for the journeys.
     entry.async_on_unload(data.alerts.async_add_listener(lambda: None))
 
@@ -165,6 +155,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
 
     await data.timetables.async_load()
     await data.timetables.async_prune()
+
+    # After the stored outlines load, so the first tracking has real stops.
+    # Vehicles are optional and never block setup: async_refresh() swallows errors.
+    data.vehicles = VehiclesCoordinator(
+        hass,
+        entry,
+        provider,
+        lambda: data.journeys,
+        data.timetables,
+        lambda: data.capabilities,
+    )
+    await data.vehicles.async_refresh()
 
     def _refresh_timetables_if_due() -> None:
         if data.timetables.due_bundles(dt_util.utcnow()):
