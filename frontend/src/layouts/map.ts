@@ -5,7 +5,7 @@ import type { LatLon, Range, XY } from "../geometry";
 import { STRINGS } from "../strings";
 import { COLORS } from "../styles";
 import { ageMinutes, ageSeconds, formatClock, minutesUntil } from "../time";
-import type { HomeAssistant, JourneyDetails, Tracking, Vehicle } from "../types";
+import type { HomeAssistant, JourneyDetails, Option, Tracking, Vehicle } from "../types";
 import { isOptionCancelled, renderHeader, renderInactive, renderNoOptions } from "./leave-by";
 
 const W = 320;
@@ -24,7 +24,17 @@ const STALE_AFTER_S = 180;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-type Answer = { text: string; cancelled: boolean } | null;
+type Answer = { text: string; cancelled: boolean; late?: number | null } | null;
+
+/** Minutes the option's first vehicle leaves behind its timetable; null if on time or unknown. */
+function departureDelay(option: Option | undefined): number | null {
+  const leg = (option?.legs ?? []).find((l) => l && l.mode !== "walk");
+  if (!leg?.departure_planned || !leg.departure_estimated) return null;
+  const diff = new Date(leg.departure_estimated).getTime() - new Date(leg.departure_planned).getTime();
+  if (!Number.isFinite(diff)) return null;
+  const min = Math.round(diff / 60000);
+  return min >= 1 ? min : null;
+}
 
 function answerText(d: JourneyDetails, now: Date, hass: HomeAssistant): Answer {
   const t = d.tracking;
@@ -36,18 +46,28 @@ function answerText(d: JourneyDetails, now: Date, hass: HomeAssistant): Answer {
   }
   const options = (d.options ?? []).filter(Boolean);
   let dep: string | null;
+  let option: Option | undefined;
   if (t) {
     // The tracked trip is the one actually running.
-    dep = t.departure ?? options.find((o) => o.departure)?.departure ?? null;
+    option =
+      options.find((o) =>
+        (o.legs ?? []).some((l) => l && l.mode !== "walk" && l.realtime_trip_id === t.trip_id),
+      ) ?? options.find((o) => o.departure);
+    dep = t.departure ?? option?.departure ?? null;
   } else {
     const timed = options.filter((o) => o.departure);
     if (isOptionCancelled(options[0])) return { text: STRINGS.cancelled, cancelled: true };
-    dep = timed.find((o) => !isOptionCancelled(o))?.departure ?? null;
+    option = timed.find((o) => !isOptionCancelled(o));
+    dep = option?.departure ?? null;
     if (!dep && timed.length > 0) return { text: STRINGS.cancelled, cancelled: true };
   }
   if (!dep) return null;
   const stops = t && isNum(t.stops_away) ? ` · ${t.stops_away} ${STRINGS.stopsAway}` : "";
-  return { text: `${minutesUntil(dep, now)} min${stops}`, cancelled: false };
+  return {
+    text: `${minutesUntil(dep, now)} min${stops}`,
+    cancelled: false,
+    late: departureDelay(option),
+  };
 }
 
 function renderAnswer(
@@ -60,7 +80,9 @@ function renderAnswer(
   if (!answer) return html`${renderNoOptions(d, now, hass)}${asideRow(aside)}`;
   const main = answer.cancelled
     ? html`<div class="answer leave-main" style="color:${COLORS.red}">${answer.text}</div>`
-    : html`<div class="answer leave-main">${answer.text}</div>`;
+    : html`<div class="answer leave-main">${answer.text}${answer.late
+        ? html`<span class="late" style="color:${COLORS.red}"> · ${answer.late} ${STRINGS.minLate}</span>`
+        : nothing}</div>`;
   return html`<div class="answer-row">${main}${aside}</div>`;
 }
 
