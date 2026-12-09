@@ -60,6 +60,9 @@ async def test_add_journey_with_return(hass, loaded_entry, fake_provider):
     assert back.data["destination"]["id"] == "200812"
     assert out.data["allowed_lines"] == ["nsw:74440"]  # a subset is kept
     assert back.data["allowed_lines"] == []  # the return starts unfiltered
+    # Alerts match every line found, whatever is ticked; the return copies them.
+    assert out.data["journey_lines"] == ["nsw:020T1", "nsw:74440"]
+    assert back.data["journey_lines"] == ["nsw:020T1", "nsw:74440"]
     assert back.data["days"] == out.data["days"]
     assert (back.data["window_start"], back.data["window_end"]) == ("16:30:00", "19:00:00")
     assert back.title == "Work to home" == back.data["name"]
@@ -100,6 +103,7 @@ async def test_lines_step_stores_filter(hass, loaded_entry, fake_provider, ticke
     r = await configure(hass, r, details())
     (sub,) = _journeys(loaded_entry)
     assert sub.data["allowed_lines"] == stored
+    assert sub.data["journey_lines"] == ["nsw:020T1", "nsw:74440"]
 
 
 async def test_lines_step_labels_and_defaults(hass, loaded_entry, fake_provider):
@@ -360,6 +364,45 @@ async def test_reconfigure_keeps_stored_lines_not_currently_found(
     assert data["walk_minutes"] == 9
 
 
+async def test_reconfigure_keeps_journey_lines_when_planner_finds_none(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"allowed_lines": [], "journey_lines": ["nsw:74440"]}
+    )
+    fake_provider.options = []
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    payload = {k: v for k, v in details(walk_minutes=8).items() if k != "add_return"}
+    r = await configure(hass, r, payload)
+    assert r["type"] is FlowResultType.ABORT
+    data = entry.subentries[sub.subentry_id].data
+    assert data["journey_lines"] == ["nsw:74440"]
+    assert data["walk_minutes"] == 8
+
+
+async def test_reconfigure_offers_stored_journey_lines(
+    hass, loaded_entry_with_journey, fake_provider
+):
+    entry = loaded_entry_with_journey
+    sub = next(iter(entry.subentries.values()))
+    hass.config_entries.async_update_subentry(
+        entry, sub, data=dict(sub.data) | {"allowed_lines": [], "journey_lines": ["nsw:74440"]}
+    )
+    # The usual line is suspended; the planner only finds a replacement bus.
+    fake_provider.options = [bus(T(8, 16), T(8, 40), line_id="nsw:99")]
+    r = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    key = next(k for k in r["data_schema"].schema if k == "lines")
+    offered = [o["value"] for o in r["data_schema"].schema[key].config["options"]]
+    assert sorted(offered) == ["nsw:74440", "nsw:99"]
+    payload = {k: v for k, v in details().items() if k != "add_return"}
+    r = await configure(hass, r, payload | {"lines": ["nsw:74440"]})
+    data = entry.subentries[sub.subentry_id].data
+    assert data["allowed_lines"] == ["nsw:74440"]
+    assert data["journey_lines"] == ["nsw:74440", "nsw:99"]
+
+
 async def test_reconfigure_all_lines_ticked_clears_filter(
     hass, loaded_entry_with_journey, fake_provider
 ):
@@ -377,6 +420,7 @@ async def test_reconfigure_all_lines_ticked_clears_filter(
     r = await configure(hass, r, payload | {"lines": offered})
     assert r["type"] is FlowResultType.ABORT
     assert entry.subentries[sub.subentry_id].data["allowed_lines"] == []
+    assert entry.subentries[sub.subentry_id].data["journey_lines"] == sorted(offered)
 
 
 async def test_reconfigure_window_order_error(hass, loaded_entry_with_journey, fake_provider):

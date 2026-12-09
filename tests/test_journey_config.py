@@ -14,6 +14,7 @@ def test_journey_config_round_trip():
     assert cfg.window.start == time(7)
     assert cfg.window.end == time(9, 30)
     assert cfg.allowed_lines == frozenset({"nsw:74440"})
+    assert cfg.journey_lines == frozenset({"nsw:74440"})
     assert cfg.to_data() == JOURNEY_DATA
 
 
@@ -45,6 +46,7 @@ def test_journey_config_tolerates_missing_optional_keys():
     }
     cfg = JourneyConfig.from_data(minimal)
     assert cfg.allowed_lines == frozenset()
+    assert cfg.journey_lines == frozenset()
     assert cfg.min_transfer_minutes == DEFAULT_MIN_TRANSFER_MIN
     assert (cfg.owner, cfg.start_zone, cfg.pair_id) == (None, None, None)
     assert cfg.direction == "outbound"
@@ -53,3 +55,11 @@ def test_journey_config_tolerates_missing_optional_keys():
 def test_stop_board_tolerates_missing_lines():
     cfg = StopBoardConfig.from_data({"name": "Central", "stop": Place("1", "Central").to_dict()})
     assert cfg.lines == frozenset()
+
+
+def test_journey_lines_default_to_allowed_lines():
+    data = {k: v for k, v in JOURNEY_DATA.items() if k != "journey_lines"}
+    data["allowed_lines"] = ["b", "a"]
+    cfg = JourneyConfig.from_data(data)
+    assert cfg.journey_lines == frozenset({"a", "b"})
+    assert cfg.to_data()["journey_lines"] == ["a", "b"]

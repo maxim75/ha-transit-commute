@@ -250,6 +250,7 @@ class JourneyCoordinator(_ProviderCoordinator[JourneySnapshot]):
         )
         line_ids, stop_ids = journey_keys(
             allowed_lines=cfg.allowed_lines,
+            journey_lines=cfg.journey_lines,
             origin_id=cfg.origin.id,
             destination_id=cfg.destination.id,
             options=options,

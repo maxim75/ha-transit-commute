@@ -347,6 +347,8 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "origin": self._origin.to_dict(),
                     "destination": self._destination.to_dict(),
                     "allowed_lines": sorted(self._allowed_lines),
+                    # Every line found, ticked or not: alerts on them count.
+                    "journey_lines": sorted(self._line_labels),
                     "walk_minutes": int(user_input["walk_minutes"]),
                     "min_transfer_minutes": int(user_input["min_transfer_minutes"]),
                     "days": [d for d in WEEKDAYS if d in user_input["days"]],
@@ -392,7 +394,8 @@ class JourneySubentryFlow(_StopSubentryFlow):
                     "origin": self._destination.to_dict(),
                     "destination": self._origin.to_dict(),
                     # The lines found were for the outbound trip; narrow the
-                    # return later with Reconfigure, which plans it.
+                    # return later with Reconfigure, which plans it. Line ids
+                    # ignore direction, so journey_lines carry over.
                     "allowed_lines": [],
                     "walk_minutes": int(user_input["walk_minutes"]),
                     "window_start": user_input["window_start"],
@@ -459,8 +462,11 @@ class JourneySubentryFlow(_StopSubentryFlow):
             else:
                 self._line_labels = _lines_from_options(options)
                 if self._line_labels:
+                    # Stored lines stay on offer, a suspended usual line included.
                     self._line_labels |= {
-                        line: line for line in stored.allowed_lines if line not in self._line_labels
+                        line: line
+                        for line in sorted(stored.allowed_lines | stored.journey_lines)
+                        if line not in self._line_labels
                     }
         elif not _window_ok(user_input["window_start"], user_input["window_end"]):
             errors["base"] = "window_order"
@@ -477,6 +483,9 @@ class JourneySubentryFlow(_StopSubentryFlow):
             }
             if "lines" in user_input:
                 data["allowed_lines"] = _allowed_lines(user_input["lines"], self._line_labels)
+                data["journey_lines"] = sorted(self._line_labels)
+            else:  # the planner found no lines: keep the stored ones
+                data["journey_lines"] = sorted(stored.journey_lines)
             return self.async_update_and_abort(entry, subentry, title=user_input["name"], data=data)
         source = user_input or {}
         schema = self._details_schema(

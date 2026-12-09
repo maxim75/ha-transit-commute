@@ -15,12 +15,18 @@ _FACILITY_RE = re.compile(FACILITY_PATTERN, re.IGNORECASE)
 def journey_keys(
     *,
     allowed_lines: frozenset[str],
+    journey_lines: frozenset[str],
     origin_id: str,
     destination_id: str,
     options: Sequence[TripOption],
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """Return (line_ids, stop_ids) that identify a journey, interchanges included."""
-    line_ids = allowed_lines or frozenset().union(*(o.line_ids for o in options))
+    """Return (line_ids, stop_ids) that identify a journey, interchanges included.
+
+    Lines are the allowed ones, else the journey's lines from setup, so an
+    alert on the usual line counts even when the planner avoids it. Only
+    old data with neither falls back to the current options' lines.
+    """
+    line_ids = allowed_lines or journey_lines or frozenset().union(*(o.line_ids for o in options))
     stop_ids = {origin_id, destination_id}
     for option in options:
         for leg in option.transit_legs:

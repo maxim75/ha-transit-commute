@@ -80,7 +80,11 @@ def test_journey_keys_include_interchange() -> None:
         ),
     )
     lines, stops = journey_keys(
-        allowed_lines=frozenset(), origin_id="200812", destination_id="215010", options=[opt]
+        allowed_lines=frozenset(),
+        journey_lines=frozenset(),
+        origin_id="200812",
+        destination_id="215010",
+        options=[opt],
     )
     assert lines == {"nsw:74440", "nsw:020T1"}
     assert {"200812", "215010", "2000335", "2000336"} <= stops
@@ -89,11 +93,24 @@ def test_journey_keys_include_interchange() -> None:
 def test_journey_keys_allowed_lines_win() -> None:
     lines, _ = journey_keys(
         allowed_lines=frozenset({"nsw:1"}),
+        journey_lines=frozenset({"nsw:1", "nsw:2"}),
         origin_id="a",
         destination_id="b",
         options=[bus(T(8, 0), T(8, 30))],
     )
     assert lines == {"nsw:1"}
+
+
+@pytest.mark.parametrize("options", [[], [bus(T(8, 0), T(8, 30), line_id="nsw:99")]])
+def test_journey_keys_use_journey_lines_not_options(options) -> None:
+    lines, _ = journey_keys(
+        allowed_lines=frozenset(),
+        journey_lines=frozenset({"nsw:74440"}),
+        origin_id="a",
+        destination_id="b",
+        options=options,
+    )
+    assert lines == {"nsw:74440"}
 
 
 @pytest.mark.parametrize(

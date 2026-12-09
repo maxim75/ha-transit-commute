@@ -14,12 +14,18 @@ from .schedule import WEEKDAYS, Window
 
 @dataclass(frozen=True, slots=True)
 class JourneyConfig:
-    """One configured journey."""
+    """One configured journey.
+
+    `allowed_lines` filters the options (empty means all lines).
+    `journey_lines` are all the lines found for the trip in setup: alerts
+    naming them count even when the planner routes around them.
+    """
 
     name: str
     origin: Place
     destination: Place
     allowed_lines: frozenset[str]
+    journey_lines: frozenset[str]
     walk_minutes: int
     min_transfer_minutes: int
     window: Window
@@ -31,11 +37,14 @@ class JourneyConfig:
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> JourneyConfig:
         """Build from sub-entry data; optional keys may be missing."""
+        allowed_lines = frozenset(data.get("allowed_lines") or ())
+        journey_lines = data.get("journey_lines")
         return cls(
             name=data["name"],
             origin=Place.from_dict(data["origin"]),
             destination=Place.from_dict(data["destination"]),
-            allowed_lines=frozenset(data.get("allowed_lines") or ()),
+            allowed_lines=allowed_lines,
+            journey_lines=allowed_lines if journey_lines is None else frozenset(journey_lines),
             walk_minutes=int(data["walk_minutes"]),
             min_transfer_minutes=int(data.get("min_transfer_minutes", DEFAULT_MIN_TRANSFER_MIN)),
             window=Window(
@@ -56,6 +65,7 @@ class JourneyConfig:
             "origin": self.origin.to_dict(),
             "destination": self.destination.to_dict(),
             "allowed_lines": sorted(self.allowed_lines),
+            "journey_lines": sorted(self.journey_lines),
             "walk_minutes": self.walk_minutes,
             "min_transfer_minutes": self.min_transfer_minutes,
             "days": [day for day in WEEKDAYS if day in self.window.days],

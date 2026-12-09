@@ -561,3 +561,16 @@ async def test_alerts_failure_at_setup_does_not_block_entry(hass, fake_provider,
     assert _calls(fake_provider, "async_alerts")
     assert coord.data.active and coord.data.next_departure == T(8, 10)
     assert coord.data.alerts == ()
+
+
+@pytest.mark.parametrize("options", [[], [bus(T(8, 10), T(8, 30), line_id="nsw:99")]])
+async def test_alert_on_usual_line_counts_when_planner_avoids_it(
+    hass, fake_provider, freezer, options
+):
+    """The usual line is suspended: the planner routes around it or finds nothing."""
+    freezer.move_to("2026-12-09T08:00:00+11:00")
+    fake_provider.options = options
+    fake_provider.alerts = [make_alert("a1", line_ids=("nsw:74440",))]
+    data = JOURNEY_DATA | {"allowed_lines": [], "journey_lines": ["nsw:74440"]}
+    coord = await setup_journey(hass, fake_provider, data)
+    assert [a.id for a in coord.data.alerts] == ["a1"]
