@@ -1,4 +1,4 @@
-import { css } from "lit";
+import { css, unsafeCSS } from "lit";
 
 export const COLORS = {
   navy: "#1b2a4a",
@@ -77,17 +77,20 @@ export const cardStyles = css`
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #2fa84f;
+    background: ${unsafeCSS(COLORS.green)};
     margin-left: 6px;
   }
   .scheduled {
-    color: #8a94a6;
+    color: ${unsafeCSS(COLORS.grey)};
     font-size: 12px;
     margin-left: 6px;
   }
   .disruption {
     margin-top: 8px;
-    color: #e8731b;
+    color: ${unsafeCSS(COLORS.orange)};
     font-size: 13px;
+  }
+  .struck {
+    text-decoration: line-through;
   }
 `;

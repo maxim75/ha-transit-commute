@@ -109,4 +109,45 @@ describe("leave-by layout", () => {
     expect(txt(el)).toContain("dep 08:15");
     expect(() => draw({ type: "journey", active: true })).not.toThrow();
   });
+
+  it("cancelled fallback row shows Cancelled without dot or minutes", () => {
+    const c = option(at(25), at(60), true, [leg({ is_cancelled: true })]);
+    const el = draw(details({ options: [option(at(15), at(45)), c] }));
+    const row = el.querySelector(".option-row")!;
+    expect(txt(row)).toContain("Cancelled");
+    expect(row.querySelector(".live-dot")).toBeNull();
+    expect(row.querySelector(".scheduled")).toBeNull();
+    expect(txt(row)).not.toContain("min");
+    expect(el.querySelector(".leave-main")).not.toBeNull();
+  });
+
+  it("cancelled first option suppresses main line", () => {
+    const c = option(at(15), at(45), true, [leg({ is_cancelled: true })]);
+    const el = draw(details({ options: [c, option(at(25), at(60))] }));
+    expect(el.querySelector(".leave-main")).toBeNull();
+    expect(txt(el.querySelector(".option-main")!)).toContain("Cancelled");
+    expect(el.querySelector(".option-main .struck")).not.toBeNull();
+    expect(el.querySelectorAll(".option-row")).toHaveLength(1);
+  });
+
+  it("cancelled leg badge is struck", () => {
+    const el = draw(details({ options: [option(at(15), at(45), true, [leg({ is_cancelled: true })])] }));
+    expect(el.querySelector(".badge.struck")).not.toBeNull();
+    expect(draw(details()).querySelector(".badge.struck")).toBeNull();
+  });
+
+  it("boundaries 3 min, 1 min, 59 s", () => {
+    const three = draw(details({ leave_by: at(3) }));
+    expect(three.querySelector(".leave-main")!.textContent).toContain("Leave in 3 min");
+    expect((three.querySelector(".leave-num") as HTMLElement).style.color).toBe("");
+    const one = draw(details({ leave_by: at(1) }));
+    expect(one.querySelector(".leave-main")!.textContent).toContain("Leave in 1 min");
+    expect((one.querySelector(".leave-num") as HTMLElement).style.color).toMatch(/#e8731b|rgb\(232, 115, 27\)/i);
+    expect(txt(draw(details({ leave_by: at(0, 59) })).querySelector(".leave-main")!).trim()).toBe("Run");
+  });
+
+  it("filters null options", () => {
+    const el = draw(details({ options: [null, option(at(15), at(45))] }));
+    expect(txt(el)).toContain("dep 08:15");
+  });
 });

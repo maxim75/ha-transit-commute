@@ -12,13 +12,17 @@ export function renderLiveMark(isRealtime: boolean): TemplateResult {
     : html`<span class="scheduled">${STRINGS.scheduled}</span>`;
 }
 
+export function isOptionCancelled(option: Option | null | undefined): boolean {
+  return (option?.legs ?? []).some((l) => l && l.mode !== "walk" && l.is_cancelled === true);
+}
+
 export function renderBadges(legs: Leg[] | null | undefined): TemplateResult {
   const badges = (legs ?? [])
     .filter((l) => l && l.mode !== "walk")
     .map((l) => {
       const text = lineBadge(l.line);
       return text
-        ? html`<span class="badge" style="background:${modeColor(l.mode)}">${text}</span>`
+        ? html`<span class="badge ${l.is_cancelled ? "struck" : ""}" style="background:${modeColor(l.mode)}">${text}</span>`
         : nothing;
     });
   return html`${badges}`;
@@ -29,6 +33,15 @@ export function renderOptionRow(
   now: Date,
   hass: HomeAssistant,
 ): TemplateResult {
+  if (isOptionCancelled(option)) {
+    return html`<div class="option-row cancelled">
+      ${renderBadges(option.legs)}
+      ${option.departure
+        ? html`<span class="struck">dep ${formatClock(option.departure, hass)}</span>`
+        : nothing}
+      <span class="cancelled-label" style="color:${COLORS.red}">${STRINGS.cancelled}</span>
+    </div>`;
+  }
   return html`<div class="option-row">
     ${renderBadges(option.legs)}
     ${option.departure ? html`<span>dep ${formatClock(option.departure, hass)}</span>` : nothing}
@@ -66,13 +79,16 @@ function renderMain(d: JourneyDetails, now: Date): TemplateResult | typeof nothi
 }
 
 function renderFirst(o: Option, hass: HomeAssistant): TemplateResult {
+  const cancelled = isOptionCancelled(o);
   return html`<div class="option-main">
     ${renderBadges(o.legs)}
-    <span>
+    <span class=${cancelled ? "struck" : ""}>
       dep ${o.departure ? formatClock(o.departure, hass) : "—"} → arr
       ${o.arrival ? formatClock(o.arrival, hass) : "—"}
     </span>
-    ${renderLiveMark(!!o.is_realtime)}
+    ${cancelled
+      ? html`<span class="cancelled-label" style="color:${COLORS.red}">${STRINGS.cancelled}</span>`
+      : renderLiveMark(!!o.is_realtime)}
   </div>`;
 }
 
@@ -96,11 +112,11 @@ export function renderLeaveBy(
   if (d.active === false) {
     return html`${header}${renderInactive(d, now, hass)}`;
   }
-  const options = d.options ?? [];
+  const options = (d.options ?? []).filter(Boolean);
   if (options.length === 0) {
     return html`${header}<div class="message">${STRINGS.noServices}</div>`;
   }
-  return html`${header}${renderMain(d, now)}${renderFirst(options[0], hass)}
+  return html`${header}${isOptionCancelled(options[0]) ? nothing : renderMain(d, now)}${renderFirst(options[0], hass)}
     ${options.slice(1, 3).map((o) => renderOptionRow(o, now, hass))}
     ${renderDisruption(d)}`;
 }
