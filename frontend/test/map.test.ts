@@ -96,6 +96,23 @@ describe("map layout", () => {
     expect(past.querySelector("polyline.approach")).toBeNull();
   });
 
+  it("marks only the trip ends and origin, not intermediate stops", () => {
+    const el = draw(details({
+      geometry: geometry({
+        stops: [
+          { id: "s0", name: "Start St", latitude: -33.9, longitude: 151.1 },
+          { id: "m1", name: "Mid A", latitude: -33.88, longitude: 151.15 },
+          { id: "s1", name: "Origin Rd", latitude: -33.86, longitude: 151.2 },
+          { id: "m2", name: "Mid B", latitude: -33.85, longitude: 151.25 },
+          { id: "s2", name: "End Ave", latitude: -33.84, longitude: 151.3 },
+        ],
+        origin_index: 2,
+      }),
+    }));
+    expect(el.querySelectorAll("circle.stop").length).toBe(2);
+    expect(el.querySelectorAll("rect.origin-stop").length).toBe(1);
+  });
+
   it("degrades with null bearing, stale gps and no geometry", () => {
     const noArrow = draw(details({ tracking: tracking({ vehicle: vehicle({ bearing: null }) }) }));
     expect(noArrow.querySelector(".bus")).not.toBeNull();
