@@ -12,6 +12,7 @@ export interface HomeAssistant {
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   locale: { language: string; time_format: string; time_zone: string };
   config: { time_zone: string };
+  themes?: { darkMode?: boolean };
 }
 
 // One item of `transit_commute/list`. Keep in step with websocket.py: the backend test

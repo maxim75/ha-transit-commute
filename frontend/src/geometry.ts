@@ -53,6 +53,29 @@ export function makeProjector(
   };
 }
 
+/**
+ * Height for a `width`-wide box that fits `points` (plus `pad` each side) without
+ * wasted space, clamped to [minH, maxH]. Tall routes get a taller map.
+ */
+export function fitHeight(
+  points: LatLon[],
+  width: number,
+  pad: number,
+  minH: number,
+  maxH: number,
+): number {
+  const pts = (points ?? []).filter(finite);
+  if (pts.length < 2) return minH;
+  const k = Math.cos((pts.reduce((a, p) => a + p[0], 0) / pts.length) * RAD);
+  const lats = pts.map((p) => p[0]);
+  const lons = pts.map((p) => p[1] * k);
+  const spanX = Math.max(...lons) - Math.min(...lons);
+  const spanY = Math.max(...lats) - Math.min(...lats);
+  if (spanX <= 0) return maxH;
+  const h = Math.round(((width - 2 * pad) * spanY) / spanX + 2 * pad);
+  return Math.min(maxH, Math.max(minH, h));
+}
+
 export function projectLine(
   points: LatLon[],
   width: number,

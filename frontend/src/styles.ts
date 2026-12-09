@@ -7,21 +7,22 @@ export const COLORS = {
   red: "#d7263d",
   grey: "#8a94a6",
   green: "#2fa84f",
+  // Route ink: navy on light themes, light blue-grey when HA is in dark mode.
+  ink: "var(--tc-ink, #1b2a4a)",
 } as const;
 
 export const cardStyles = css`
   :host {
     display: block;
     color: var(--primary-text-color);
+    --tc-ink: #1b2a4a;
+  }
+  :host([dark]) {
+    --tc-ink: #c5d0e6;
   }
   ha-card {
     background: var(--card-background-color);
     padding: 16px;
-  }
-  .attribution {
-    color: var(--secondary-text-color);
-    font-size: 11px;
-    margin-top: 12px;
   }
   .title {
     font-weight: 500;
@@ -38,6 +39,7 @@ export const cardStyles = css`
     padding: 2px 10px;
     font-size: 12px;
     margin: 4px 4px 4px 0;
+    white-space: nowrap;
   }
   .header {
     display: flex;
@@ -148,6 +150,31 @@ export const cardStyles = css`
   svg.route {
     display: block;
     margin-top: 8px;
+  }
+  .answer-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .view-toggle {
+    white-space: nowrap;
+  }
+  /* Live map view: smaller text so the map gets the space. */
+  .compact .title {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .compact .leave-main {
+    font-size: 18px;
+    margin-top: 2px;
+  }
+  .compact svg.route {
+    margin-top: 4px;
+  }
+  .compact .gps-chip {
+    font-size: 11px;
+    margin-top: 0;
   }
   .gps-chip {
     display: inline-block;
