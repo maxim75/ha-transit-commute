@@ -29,6 +29,8 @@ BOARDED_UPDATES = 2
 APPROACHING_STOPS = 2
 TIMETABLE_INTERVAL = timedelta(days=7)
 TIMETABLE_CHECK_INTERVAL = timedelta(hours=24)
+TIMETABLE_SETUP_DELAY = timedelta(seconds=60)  # lets quick sub-entry edits (reloads) settle
+TIMETABLE_RETRY_DELAYS = (timedelta(minutes=15), timedelta(minutes=30), timedelta(minutes=60))
 DISK_HEADROOM = 2
 SHAPE_MAX_POINTS = 200
 ROUTE_MATCH_RADIUS_M = 300

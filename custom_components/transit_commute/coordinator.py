@@ -23,6 +23,7 @@ from .const import (
     JOURNEY_INTERVAL,
     PORTAL_URL,
     STALE_AFTER,
+    TIMETABLE_SETUP_DELAY,
     USUAL_OPTION_TTL,
     VEHICLE_INTERVAL,
     WINDOW_LEAD,
@@ -529,5 +530,9 @@ async def async_check_capabilities(hass: HomeAssistant, entry: TransitCommuteCon
     except ProviderError as err:
         _LOGGER.warning("Could not re-check the API key's products: %s", err)
         return
+    before = data.capabilities
     data.capabilities = check.available | (data.capabilities & check.unknown)
     async_update_product_issues(hass, entry, check.unknown)
+    if Capability.ROUTE_SHAPES in data.capabilities - before:
+        # Outlines can be downloaded now: run the due check (debounced).
+        data.refresher.schedule_check(TIMETABLE_SETUP_DELAY)

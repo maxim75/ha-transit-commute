@@ -13,13 +13,24 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from tfnsw_trip_planner.exceptions import APIError, NetworkError
 
 from custom_components.transit_commute.const import DOMAIN
-from custom_components.transit_commute.models import RouteOutline
+from custom_components.transit_commute.models import BundleVersion, RouteOutline
 from custom_components.transit_commute.providers import (
     ProviderAuthError,
     ProviderConnectionError,
     ProviderError,
+    ProviderRateLimitError,
+    ProviderTooLargeError,
 )
 from tests.helpers import JOURNEY_DATA, journey_subentry, setup_entry
+
+SETUP_DELAY = timedelta(seconds=60)
+
+
+async def _advance(hass, freezer, delta):
+    """Move time on and run whatever timers and downloads come due."""
+    freezer.tick(delta)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_setup_and_unload(hass, fake_provider):
@@ -132,15 +143,17 @@ def _timetable_provider(fake_provider):
     fake_provider.outlines = [OUTLINE]
 
 
-async def test_setup_refreshes_missing_outlines(hass, fake_provider):
+async def test_setup_refreshes_missing_outlines(hass, fake_provider, freezer):
     _timetable_provider(fake_provider)
     entry = await setup_entry(hass, [_journey_with_refs()])
     await hass.async_block_till_done(wait_background_tasks=True)
+    assert _fetches(fake_provider) == []  # debounced
+    await _advance(hass, freezer, SETUP_DELAY)
     assert len(_fetches(fake_provider)) == 1
     assert entry.runtime_data.timetables.outlines_for("nsw:74440") == [OUTLINE]
 
 
-async def test_setup_does_not_refresh_when_fresh(hass, hass_storage, fake_provider):
+async def test_setup_does_not_refresh_when_fresh(hass, hass_storage, fake_provider, freezer):
     _timetable_provider(fake_provider)
     hass_storage[ROUTES_KEY] = {
         "version": 1,
@@ -165,14 +178,14 @@ async def test_setup_does_not_refresh_when_fresh(hass, hass_storage, fake_provid
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await _advance(hass, freezer, SETUP_DELAY)
     assert _fetches(fake_provider) == []
 
 
 async def test_daily_check_refreshes_when_due(hass, fake_provider, freezer):
     _timetable_provider(fake_provider)
     await setup_entry(hass, [_journey_with_refs()])
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await _advance(hass, freezer, SETUP_DELAY)
     assert len(_fetches(fake_provider)) == 1
     freezer.tick(timedelta(days=7, minutes=1))
     async_fire_time_changed(hass)
@@ -180,10 +193,10 @@ async def test_daily_check_refreshes_when_due(hass, fake_provider, freezer):
     assert len(_fetches(fake_provider)) == 2
 
 
-async def test_journey_removal_prunes_routes(hass, fake_provider):
+async def test_journey_removal_prunes_routes(hass, fake_provider, freezer):
     _timetable_provider(fake_provider)
     entry = await setup_entry(hass, [_journey_with_refs()])
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await _advance(hass, freezer, SETUP_DELAY)
     assert entry.runtime_data.timetables.outlines_for("nsw:74440")
     (subentry_id,) = entry.subentries
     hass.config_entries.async_remove_subentry(entry, subentry_id)
@@ -191,10 +204,10 @@ async def test_journey_removal_prunes_routes(hass, fake_provider):
     assert entry.runtime_data.timetables.outlines_for("nsw:74440") == []
 
 
-async def test_remove_entry_deletes_store(hass, hass_storage, fake_provider):
+async def test_remove_entry_deletes_store(hass, hass_storage, fake_provider, freezer):
     _timetable_provider(fake_provider)
     entry = await setup_entry(hass, [_journey_with_refs()])
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await _advance(hass, freezer, SETUP_DELAY)
     key = f"{DOMAIN}.{entry.entry_id}.routes"
     assert key in hass_storage
     ir.async_create_issue(
@@ -212,3 +225,81 @@ async def test_remove_entry_deletes_store(hass, hass_storage, fake_provider):
     assert (
         ir.async_get(hass).async_get_issue(DOMAIN, f"timetable_disk_space_{entry.entry_id}") is None
     )
+
+
+async def test_reload_within_debounce_makes_no_fetch(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await _advance(hass, freezer, timedelta(seconds=30))
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await _advance(hass, freezer, timedelta(seconds=31))  # the first setup's check is due
+    assert _fetches(fake_provider) == []
+    await _advance(hass, freezer, timedelta(seconds=30))  # the reload's own check
+    assert len(_fetches(fake_provider)) == 1
+
+
+async def test_unload_cancels_pending_check(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _advance(hass, freezer, SETUP_DELAY)
+    assert _fetches(fake_provider) == []
+
+
+async def test_failed_bundle_retries_with_backoff(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    fake_provider.fetch_result = ProviderRateLimitError("slow down", retry_after=None)
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await _advance(hass, freezer, SETUP_DELAY)
+    assert len(_fetches(fake_provider)) == 1
+    await _advance(hass, freezer, timedelta(minutes=14))
+    assert len(_fetches(fake_provider)) == 1
+    await _advance(hass, freezer, timedelta(minutes=1))  # 15 min retry
+    assert len(_fetches(fake_provider)) == 2
+    await _advance(hass, freezer, timedelta(minutes=29))
+    assert len(_fetches(fake_provider)) == 2
+    fake_provider.fetch_result = BundleVersion("e2", None)
+    await _advance(hass, freezer, timedelta(minutes=1))  # 30 min retry downloads
+    assert len(_fetches(fake_provider)) == 3
+    assert entry.runtime_data.timetables.outlines_for("nsw:74440") == [OUTLINE]
+
+
+async def test_retries_give_way_to_daily_check_then_reset(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    fake_provider.fetch_result = ProviderError("boom")
+    await setup_entry(hass, [_journey_with_refs()])
+    await _advance(hass, freezer, SETUP_DELAY)
+    for minutes in (15, 30, 60):
+        await _advance(hass, freezer, timedelta(minutes=minutes))
+    assert len(_fetches(fake_provider)) == 4
+    await _advance(hass, freezer, timedelta(hours=2))
+    assert len(_fetches(fake_provider)) == 4  # back to the daily check
+    # The daily check (24 h after setup) fails too: no quick retry.
+    await _advance(hass, freezer, timedelta(hours=24) - SETUP_DELAY - timedelta(minutes=105 + 120))
+    assert len(_fetches(fake_provider)) == 5
+    await _advance(hass, freezer, timedelta(minutes=15))
+    assert len(_fetches(fake_provider)) == 5
+
+
+async def test_too_large_bundle_is_not_retried(hass, fake_provider, freezer):
+    _timetable_provider(fake_provider)
+    fake_provider.fetch_result = ProviderTooLargeError("big")
+    await setup_entry(hass, [_journey_with_refs()])
+    await _advance(hass, freezer, SETUP_DELAY)
+    await _advance(hass, freezer, timedelta(minutes=15))
+    assert len(_fetches(fake_provider)) == 1
+
+
+async def test_gaining_route_shapes_runs_due_check(hass, fake_provider, freezer):
+    from custom_components.transit_commute.coordinator import async_check_capabilities
+    from custom_components.transit_commute.models import Capability
+
+    _timetable_provider(fake_provider)
+    fake_provider.capabilities = frozenset(Capability) - {Capability.ROUTE_SHAPES}
+    entry = await setup_entry(hass, [_journey_with_refs()])
+    await _advance(hass, freezer, timedelta(hours=1))
+    assert _fetches(fake_provider) == []
+    fake_provider.capabilities = frozenset(Capability)
+    await async_check_capabilities(hass, entry)
+    await _advance(hass, freezer, SETUP_DELAY)
+    assert len(_fetches(fake_provider)) == 1

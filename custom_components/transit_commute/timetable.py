@@ -7,12 +7,13 @@ import logging
 import shutil
 import tempfile
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -21,6 +22,7 @@ from .const import (
     DISK_HEADROOM,
     DOMAIN,
     TIMETABLE_INTERVAL,
+    TIMETABLE_RETRY_DELAYS,
     TIMETABLE_STORE_VERSION,
 )
 from .journey_config import JourneyConfig
@@ -142,10 +144,15 @@ class TimetableStore:
             return True
         return now - dt_util.parse_datetime(record["fetched"]) >= TIMETABLE_INTERVAL  # type: ignore[operator]
 
-    async def async_refresh(self, *, force: bool = False) -> None:
-        """Download the due bundles (every wanted one when forced)."""
+    async def async_refresh(self, *, force: bool = False) -> bool:
+        """Download the due bundles (every wanted one when forced).
+
+        Return whether a bundle failed in a way worth retrying soon: a
+        provider error other than too large (rate limits included).
+        """
         if Capability.ROUTE_SHAPES not in self._capabilities():
-            return
+            return False
+        retry = False
         async with self._lock:
             now = dt_util.utcnow()
             wanted = self._wanted()
@@ -171,13 +178,17 @@ class TimetableStore:
                         translation_key="timetable_disk_space",
                         translation_placeholders={"bundle": bundle},
                     )
-                except (ProviderError, OSError) as err:
+                except ProviderError as err:
+                    retry = True
+                    _LOGGER.warning("Could not refresh timetable bundle %s: %s", bundle, err)
+                except OSError as err:
                     _LOGGER.warning("Could not refresh timetable bundle %s: %s", bundle, err)
             if succeeded and not too_large:
                 ir.async_delete_issue(self._hass, DOMAIN, f"timetable_disk_space_{self._entry_id}")
             changed |= self._prune()
             if changed:
                 await self._async_save()
+        return retry
 
     async def _async_download(
         self, bundle: str, refs: set[LineRef], *, force: bool, now: datetime
@@ -267,3 +278,75 @@ class TimetableStore:
             if (shape_id := outline.trip_shapes.get(trip_id)) is not None:
                 return outline, shape_id
         return None
+
+
+class TimetableRefresher:
+    """Runs the store's due check: debounced, retried after failures, one forced run at a time."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry: TransitCommuteConfigEntry, store: TimetableStore
+    ) -> None:
+        """Set up; any pending check is cancelled when the entry unloads."""
+        self._hass = hass
+        self._entry = entry
+        self._store = store
+        self._retries = 0
+        self._forced = False
+        self._cancel: CALLBACK_TYPE | None = None
+        self._job = HassJob(
+            self._async_timer_fired, "transit_commute timetable check", cancel_on_shutdown=True
+        )
+        entry.async_on_unload(self._cancel_pending)
+
+    @callback
+    def _cancel_pending(self) -> None:
+        if self._cancel is not None:
+            self._cancel()
+            self._cancel = None
+
+    @callback
+    def schedule_check(self, delay: timedelta) -> None:
+        """Run the due check after `delay`, replacing any check already pending."""
+        self._cancel_pending()
+        self._cancel = async_call_later(self._hass, delay, self._job)
+
+    @callback
+    def _async_timer_fired(self, _now: datetime) -> None:
+        self._cancel = None
+        self.check_due()
+
+    @callback
+    def check_due(self) -> None:
+        """Download in the background if a bundle is due."""
+        if self._store.due_bundles(dt_util.utcnow()):
+            self._entry.async_create_background_task(
+                self._hass, self._async_run(force=False), "transit_commute timetables"
+            )
+
+    @callback
+    def request_forced(self) -> bool:
+        """Start a forced refresh in the background unless one is queued or running."""
+        if self._forced:
+            return False
+        self._forced = True
+        self._entry.async_create_background_task(
+            self._hass, self._async_forced(), "transit_commute timetables"
+        )
+        return True
+
+    async def _async_forced(self) -> None:
+        try:
+            await self._async_run(force=True)
+        finally:
+            self._forced = False
+
+    async def _async_run(self, *, force: bool) -> None:
+        if not await self._store.async_refresh(force=force):
+            self._retries = 0
+            return
+        if self._retries < len(TIMETABLE_RETRY_DELAYS):
+            delay = TIMETABLE_RETRY_DELAYS[self._retries]
+            self._retries += 1
+            _LOGGER.debug("Retrying the timetable download in %s", delay)
+            self.schedule_check(delay)
+        # Otherwise the daily check tries again.

@@ -85,6 +85,30 @@ async def test_refresh_timetables_service_forces(hass, fake_provider):
     assert fetch[2]["version"] is None
 
 
+async def test_refresh_timetables_does_not_stack(hass, fake_provider):
+    import asyncio
+
+    entry = await setup_entry(hass, [journey_subentry()])
+    release = asyncio.Event()
+    calls = []
+
+    async def slow_refresh(*, force=False):
+        calls.append(force)
+        await release.wait()
+        return False
+
+    entry.runtime_data.timetables.async_refresh = slow_refresh
+    for _ in range(3):
+        await hass.services.async_call(DOMAIN, "refresh_timetables", {}, blocking=True)
+        await asyncio.sleep(0)
+    assert calls == [True]
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await hass.services.async_call(DOMAIN, "refresh_timetables", {}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert calls == [True, True]
+
+
 async def test_refresh_timetables_without_entry_raises(hass):
     from custom_components.transit_commute import async_setup
 

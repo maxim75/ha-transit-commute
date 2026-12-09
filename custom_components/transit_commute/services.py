@@ -80,13 +80,12 @@ async def _async_plan_trip(call: ServiceCall) -> dict[str, Any]:
 
 
 async def _async_refresh_timetables(call: ServiceCall) -> None:
-    """Force a timetable refresh for every loaded entry, in the background."""
+    """Force a timetable refresh for every loaded entry, in the background.
+
+    An entry whose forced refresh is already queued or running is skipped.
+    """
     for entry in _loaded_entries(call.hass, None):
-        entry.async_create_background_task(
-            call.hass,
-            entry.runtime_data.timetables.async_refresh(force=True),
-            "transit_commute timetables",
-        )
+        entry.runtime_data.refresher.request_forced()
 
 
 def async_register_services(hass: HomeAssistant) -> None:

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
         JourneyCoordinator,
         VehiclesCoordinator,
     )
-    from .timetable import TimetableStore
+    from .timetable import TimetableRefresher, TimetableStore
 
 
 @dataclass
@@ -34,6 +34,7 @@ class TransitCommuteData:
     boards: dict[str, BoardCoordinator]
     timetables: TimetableStore
     vehicles: VehiclesCoordinator
+    refresher: TimetableRefresher
 
 
 type TransitCommuteConfigEntry = ConfigEntry[TransitCommuteData]

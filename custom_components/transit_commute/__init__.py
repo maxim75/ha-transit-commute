@@ -13,7 +13,6 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.util import dt as dt_util
 
 from .const import (
     CAPABILITY_INTERVAL,
@@ -21,6 +20,7 @@ from .const import (
     SUBENTRY_JOURNEY,
     SUBENTRY_STOP_BOARD,
     TIMETABLE_CHECK_INTERVAL,
+    TIMETABLE_SETUP_DELAY,
 )
 from .coordinator import (
     AlertsCoordinator,
@@ -36,7 +36,7 @@ from .providers import ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
 from .services import async_register_services
-from .timetable import TimetableStore, async_remove_store
+from .timetable import TimetableRefresher, TimetableStore, async_remove_store
 from .websocket import async_register_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -110,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
         {},
         None,  # type: ignore[arg-type]  # set below, once it can see `data`
         None,  # type: ignore[arg-type]  # likewise
+        None,  # type: ignore[arg-type]  # likewise
     )
     data.timetables = TimetableStore(
         hass,
@@ -169,16 +170,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
     )
     await data.vehicles.async_refresh()
 
-    def _refresh_timetables_if_due() -> None:
-        if data.timetables.due_bundles(dt_util.utcnow()):
-            entry.async_create_background_task(
-                hass, data.timetables.async_refresh(), "transit_commute timetables"
-            )
+    # Debounced: a quick run of sub-entry edits reloads the entry each time,
+    # and a reload cancels the pending check before any download starts.
+    data.refresher = TimetableRefresher(hass, entry, data.timetables)
+    data.refresher.schedule_check(TIMETABLE_SETUP_DELAY)
 
     async def _async_timetable_check(_now: datetime) -> None:
-        _refresh_timetables_if_due()
+        data.refresher.check_due()
 
-    _refresh_timetables_if_due()
     entry.async_on_unload(
         async_track_time_interval(
             hass,
