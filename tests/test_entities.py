@@ -15,8 +15,10 @@ from tests.helpers import (
     T,
     board_subentry,
     bus,
+    journey_subentry,
     make_alert,
     make_departure,
+    make_leg,
     setup_entry,
     setup_journey,
 )
@@ -142,3 +144,73 @@ async def test_board_after_watch_lapses_is_unknown(hass, fake_provider, freezer)
 
 def test_titles_unrecorded():
     assert "titles" in DisruptionBinarySensor._unrecorded_attributes
+
+
+def _tracking(*, stops_away=1, vehicle=True, trip="t1"):
+    from dataclasses import replace
+
+    from custom_components.transit_commute.models import Vehicle
+    from custom_components.transit_commute.tracking import Tracking
+
+    leg = replace(make_leg(), realtime_trip_id=trip)
+    veh = Vehicle(trip, "r", -33.85, 151.0, 90.0, T(8, 0)) if vehicle else None
+    return Tracking(trip, leg, veh, (), None, stops_away, False, False)
+
+
+async def _setup_vehicle_entities(hass, fake_provider):
+    entry = await setup_entry(hass, [journey_subentry()])
+    (sid,) = entry.runtime_data.journeys
+    return entry, sid
+
+
+async def test_stops_away_sensor(hass, fake_provider):
+    entry, sid = await _setup_vehicle_entities(hass, fake_provider)
+    entity_id = "sensor.home_to_work_stops_away"
+    assert hass.states.get(entity_id).state == "unknown"
+    entry.runtime_data.vehicles.async_set_updated_data({sid: _tracking(stops_away=1)})
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "1"
+    entry.runtime_data.vehicles.async_set_updated_data({})
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"
+
+
+async def test_vehicle_tracker(hass, fake_provider):
+    entry, sid = await _setup_vehicle_entities(hass, fake_provider)
+    entity_id = "device_tracker.home_to_work_vehicle"
+    assert hass.states.get(entity_id).state == "unknown"
+    entry.runtime_data.vehicles.async_set_updated_data({sid: _tracking()})
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.state == "not_home"
+    assert state.attributes["latitude"] == -33.85
+    assert state.attributes["line"] == "440"
+    assert state.attributes["trip_id"] == "t1"
+    assert state.attributes["bearing"] == 90.0
+    assert state.attributes["gps_updated"] == T(8, 0).isoformat()
+    own = ("line", "trip_id", "bearing", "gps_updated")
+    assert all(isinstance(state.attributes[k], str | int | float | bool | None) for k in own)
+    entry.runtime_data.vehicles.async_set_updated_data({sid: _tracking(vehicle=False)})
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"
+
+
+async def test_vehicle_entities_attribution_and_device(hass, fake_provider):
+    await _setup_vehicle_entities(hass, fake_provider)
+    registry = er.async_get(hass)
+    device_ids = set()
+    for entity_id in (
+        "sensor.home_to_work_stops_away",
+        "device_tracker.home_to_work_vehicle",
+        "sensor.home_to_work_status",
+    ):
+        device_ids.add(registry.async_get(entity_id).device_id)
+        assert hass.states.get(entity_id).attributes["attribution"] == ATTRIBUTION
+    assert len(device_ids) == 1
+
+
+async def test_vehicle_entities_unavailable_on_failed_update(hass, fake_provider):
+    entry, _ = await _setup_vehicle_entities(hass, fake_provider)
+    entry.runtime_data.vehicles.async_set_update_error(RuntimeError("x"))
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_to_work_stops_away").state == "unavailable"

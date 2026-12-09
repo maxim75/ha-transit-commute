@@ -288,3 +288,96 @@ async def test_alert_announced_once_a_day_while_active(hass, fake_provider, free
         "disruption_ended",
         "disruption_started",
     ]
+
+
+def _tracking(trip="A", *, approaching=False, boarded=False, stops_away=2):
+    from dataclasses import replace
+
+    from custom_components.transit_commute.tracking import Tracking
+    from tests.helpers import make_leg
+
+    leg = replace(make_leg(), realtime_trip_id=trip)
+    return Tracking(trip, leg, None, (), None, stops_away, approaching, boarded)
+
+
+def test_tracking_events_new_trip_approaching():
+    from custom_components.transit_commute.event import tracking_events
+
+    a, b = _tracking("A", approaching=True), _tracking("B", approaching=True)
+    assert tracking_events(a, a) == []
+    assert tracking_events(None, None) == []
+    assert tracking_events(a, None) == []
+    assert tracking_events(a, b) == [
+        ("vehicle_approaching", {"trip_id": "B", "line": "440", "stops_away": 2})
+    ]
+
+
+def test_tracking_events_boarded_data():
+    from custom_components.transit_commute.event import tracking_events
+
+    ev = tracking_events(_tracking(), _tracking(boarded=True))
+    assert ev == [("boarded", {"trip_id": "A", "line": "440", "arrival": T(8, 30).isoformat()})]
+
+
+async def _vehicle_setup(hass, fake_provider, initial=None):
+    from tests.helpers import journey_subentry, setup_entry
+
+    entry = await setup_entry(hass, [journey_subentry()])
+    (sid,) = entry.runtime_data.journeys
+    return entry, sid
+
+
+async def _push(hass, entry, sid, tracking):
+    entry.runtime_data.vehicles.async_set_updated_data({sid: tracking} if tracking else {})
+    await hass.async_block_till_done()
+
+
+async def test_vehicle_approaching_fires_once(hass, fake_provider):
+    entry, sid = await _vehicle_setup(hass, fake_provider)
+    fired = _record_events(hass)
+    await _push(hass, entry, sid, _tracking(stops_away=3))
+    await _push(hass, entry, sid, _tracking(approaching=True, stops_away=2))
+    await _push(hass, entry, sid, _tracking(approaching=True, stops_away=1))
+    assert fired == ["vehicle_approaching"]
+    attrs = hass.states.get(EVENT_ID).attributes
+    assert attrs["stops_away"] == 2 and attrs["line"] == "440" and attrs["trip_id"] == "A"
+
+
+async def test_boarded_event(hass, fake_provider):
+    entry, sid = await _vehicle_setup(hass, fake_provider)
+    fired = _record_events(hass)
+    await _push(hass, entry, sid, _tracking())
+    await _push(hass, entry, sid, _tracking(boarded=True))
+    assert fired == ["boarded"]
+    assert hass.states.get(EVENT_ID).attributes["arrival"] == T(8, 30).isoformat()
+
+
+async def test_tracking_baseline_fires_nothing(hass, fake_provider):
+    entry, sid = await _vehicle_setup(hass, fake_provider)
+    from homeassistant.const import Platform
+
+    await hass.config_entries.async_unload_platforms(entry, [Platform.EVENT])
+    entry.runtime_data.vehicles.data = {sid: _tracking(approaching=True)}
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.EVENT])
+    await hass.async_block_till_done()
+    fired = _record_events(hass)
+    await _push(hass, entry, sid, _tracking(approaching=True, stops_away=1))
+    assert fired == []
+
+
+async def test_gap_keeps_baseline(hass, fake_provider):
+    entry, sid = await _vehicle_setup(hass, fake_provider)
+    fired = _record_events(hass)
+    await _push(hass, entry, sid, _tracking(approaching=True))
+    await _push(hass, entry, sid, None)
+    await _push(hass, entry, sid, _tracking(approaching=True))
+    assert fired == ["vehicle_approaching"]
+
+
+async def test_vehicle_events_ignore_mute(hass, fake_provider):
+    entry, sid = await _vehicle_setup(hass, fake_provider)
+    entry.runtime_data.journeys[sid].muted = True
+    fired = _record_events(hass)
+    await _push(hass, entry, sid, _tracking())
+    await _push(hass, entry, sid, _tracking(approaching=True))
+    assert fired == ["vehicle_approaching"]

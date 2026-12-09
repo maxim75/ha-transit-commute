@@ -12,10 +12,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_JOURNEY
-from .coordinator import JourneyCoordinator, JourneySnapshot
+from .coordinator import JourneyCoordinator, JourneySnapshot, VehiclesCoordinator
 from .entity import TransitCommuteEntity
 from .planning import Status
 from .runtime import TransitCommuteConfigEntry
+from .tracking import Tracking
 
 PARALLEL_UPDATES = 0
 
@@ -80,6 +81,40 @@ def journey_events(
     return events
 
 
+def tracking_events(
+    prev: Tracking | None, new: Tracking | None
+) -> list[tuple[str, dict[str, Any]]]:
+    """Events for the change from one tracking to the next.
+
+    Each fires once per trip: not again while the same trip stays in the state.
+    Muting does not affect them.
+    """
+    if new is None:
+        return []
+    same = prev is not None and prev.trip_id == new.trip_id
+    events: list[tuple[str, dict[str, Any]]] = []
+    if new.approaching and not (same and prev.approaching):
+        events.append(
+            (
+                "vehicle_approaching",
+                {"trip_id": new.trip_id, "line": new.leg.line, "stops_away": new.stops_away},
+            )
+        )
+    if new.boarded and not (same and prev.boarded):
+        arrival = new.leg.arrival
+        events.append(
+            (
+                "boarded",
+                {
+                    "trip_id": new.trip_id,
+                    "line": new.leg.line,
+                    "arrival": arrival.isoformat() if arrival else None,
+                },
+            )
+        )
+    return events
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: TransitCommuteConfigEntry,
@@ -90,7 +125,7 @@ async def async_setup_entry(
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type == SUBENTRY_JOURNEY and subentry_id in data.journeys:
             async_add_entities(
-                [JourneyUpdateEvent(data.journeys[subentry_id], subentry.title)],
+                [JourneyUpdateEvent(data.journeys[subentry_id], subentry.title, data.vehicles)],
                 config_subentry_id=subentry_id,
             )
 
@@ -100,8 +135,12 @@ class JourneyUpdateEvent(TransitCommuteEntity[JourneyCoordinator], EventEntity):
 
     _attr_event_types = EVENT_TYPES
 
-    def __init__(self, coordinator: JourneyCoordinator, title: str) -> None:
+    def __init__(
+        self, coordinator: JourneyCoordinator, title: str, vehicles: VehiclesCoordinator
+    ) -> None:
         super().__init__(coordinator, coordinator.subentry_id, title, "update")
+        self._vehicles = vehicles
+        self._tracking: Tracking | None = None
         # The snapshot present when the entity is added is the baseline.
         self._previous: JourneySnapshot | None = coordinator.data
         # Counting alerts seen while active today, muted or not: a journey
@@ -118,6 +157,26 @@ class JourneyUpdateEvent(TransitCommuteEntity[JourneyCoordinator], EventEntity):
             self._seen_on, self._seen = today, set()
         if snapshot is not None and snapshot.active:
             self._seen.update(alert.id for alert in snapshot.alerts)
+
+    async def async_added_to_hass(self) -> None:
+        """Also follow the vehicles coordinator, for tracking events."""
+        await super().async_added_to_hass()
+        vehicles = self._vehicles
+        # The tracking present when the entity is added is the baseline.
+        self._tracking = vehicles.data.get(self.coordinator.subentry_id) if vehicles.data else None
+        self.async_on_remove(vehicles.async_add_listener(self._handle_vehicles_update))
+
+    @callback
+    def _handle_vehicles_update(self) -> None:
+        current = (self._vehicles.data or {}).get(self.coordinator.subentry_id)
+        if current is None:
+            # A gap or outage keeps the baseline, so the same trip returning
+            # does not fire again.
+            return
+        for event_type, data in tracking_events(self._tracking, current):
+            self._trigger_event(event_type, data)
+        self._tracking = current
+        self.async_write_ha_state()
 
     @callback
     def _handle_coordinator_update(self) -> None:

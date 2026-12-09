@@ -200,6 +200,14 @@
       },
       "next": {
         "name": "Next departure"
+      },
+      "stops_away": {
+        "name": "Stops away"
+      }
+    },
+    "device_tracker": {
+      "vehicle": {
+        "name": "Vehicle"
       }
     },
     "binary_sensor": {

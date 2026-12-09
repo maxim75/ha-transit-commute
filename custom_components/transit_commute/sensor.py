@@ -11,6 +11,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
@@ -18,7 +19,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_JOURNEY, SUBENTRY_STOP_BOARD
-from .coordinator import BoardCoordinator, JourneyCoordinator, JourneySnapshot
+from .coordinator import (
+    BoardCoordinator,
+    JourneyCoordinator,
+    JourneySnapshot,
+    VehiclesCoordinator,
+)
 from .entity import TransitCommuteEntity
 from .models import Departure, Leg
 from .planning import Status
@@ -118,6 +124,10 @@ async def async_setup_entry(
                 ],
                 config_subentry_id=subentry_id,
             )
+            async_add_entities(
+                [StopsAwaySensor(data.vehicles, subentry_id, subentry.title)],
+                config_subentry_id=subentry_id,
+            )
         elif subentry.subentry_type == SUBENTRY_STOP_BOARD and subentry_id in data.boards:
             async_add_entities(
                 [BoardNextSensor(data.boards[subentry_id], subentry.title)],
@@ -186,3 +196,19 @@ class BoardNextSensor(TransitCommuteEntity[BoardCoordinator], SensorEntity):
             "headsign": departure.headsign,
             "is_realtime": departure.is_realtime,
         }
+
+
+class StopsAwaySensor(TransitCommuteEntity[VehiclesCoordinator], SensorEntity):
+    """How many stops the tracked vehicle is from the person's stop."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: VehiclesCoordinator, subentry_id: str, title: str) -> None:
+        super().__init__(coordinator, subentry_id, title, "stops_away")
+        self._subentry_id = subentry_id
+
+    @property
+    def native_value(self) -> int | None:
+        """Stops away, or unknown without tracking."""
+        tracking = (self.coordinator.data or {}).get(self._subentry_id)
+        return tracking.stops_away if tracking else None
