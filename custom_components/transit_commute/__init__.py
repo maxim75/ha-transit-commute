@@ -14,6 +14,11 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
+from .capabilities import (
+    async_check_capabilities,
+    async_delete_product_issues,
+    async_update_product_issues,
+)
 from .card import async_register_card
 from .const import (
     CAPABILITY_INTERVAL,
@@ -28,12 +33,10 @@ from .coordinator import (
     BoardCoordinator,
     JourneyCoordinator,
     VehiclesCoordinator,
-    async_check_capabilities,
-    async_delete_product_issues,
-    async_update_product_issues,
 )
 from .journey_config import JourneyConfig, StopBoardConfig
-from .providers import ProviderAuthError, ProviderError
+from .models import Capability
+from .providers import Provider, ProviderAuthError, ProviderError
 from .providers.tfnsw import TfnswProvider
 from .runtime import TransitCommuteConfigEntry, TransitCommuteData
 from .services import async_register_services
@@ -57,10 +60,12 @@ def _subentry_state(entry: TransitCommuteConfigEntry) -> dict[str, tuple[str, Ma
 
 
 def _build_journeys(
-    hass: HomeAssistant, entry: TransitCommuteConfigEntry, alerts: AlertsCoordinator
+    hass: HomeAssistant,
+    entry: TransitCommuteConfigEntry,
+    provider: Provider,
+    alerts: AlertsCoordinator,
 ) -> dict[str, JourneyCoordinator]:
     """One coordinator per journey; a pair partner's start zone suppresses its twin."""
-    provider = entry.runtime_data.provider
     configs = {
         sid: JourneyConfig.from_data(sub.data)
         for sid, sub in entry.subentries.items()
@@ -78,6 +83,103 @@ def _build_journeys(
         )
         journeys[sid] = JourneyCoordinator(hass, entry, sid, config, provider, alerts, partner_zone)
     return journeys
+
+
+def _build_runtime(
+    hass: HomeAssistant,
+    entry: TransitCommuteConfigEntry,
+    provider: Provider,
+    capabilities: frozenset[Capability],
+) -> TransitCommuteData:
+    """Create the entry's coordinators and stores; nothing is fetched yet."""
+    journeys: dict[str, JourneyCoordinator] = {}
+
+    def current_capabilities() -> frozenset[Capability]:
+        # Read live: the daily re-check replaces the entry's capabilities.
+        return entry.runtime_data.capabilities
+
+    alerts = AlertsCoordinator(
+        hass, entry, provider, lambda: any(j.is_active_now() for j in journeys.values())
+    )
+    journeys.update(_build_journeys(hass, entry, provider, alerts))
+    boards = {
+        sid: BoardCoordinator(
+            hass, entry, sid, StopBoardConfig.from_data(sub.data), provider, journeys.values
+        )
+        for sid, sub in entry.subentries.items()
+        if sub.subentry_type == SUBENTRY_STOP_BOARD
+    }
+    timetables = TimetableStore(
+        hass,
+        entry,
+        provider,
+        lambda: [journey.config for journey in journeys.values()],
+        current_capabilities,
+    )
+    vehicles = VehiclesCoordinator(
+        hass, entry, provider, lambda: journeys, timetables, current_capabilities
+    )
+    return TransitCommuteData(
+        provider,
+        capabilities,
+        alerts,
+        journeys,
+        boards,
+        timetables,
+        vehicles,
+        # Debounced: a quick run of sub-entry edits reloads the entry each time,
+        # and a reload cancels the pending check before any download starts.
+        TimetableRefresher(hass, entry, timetables),
+    )
+
+
+async def _async_first_refresh(data: TransitCommuteData) -> None:
+    """Fetch alerts, then journeys and boards, so first snapshots see the alerts."""
+    # Alerts are optional: a failed fetch must not hold up the entry.
+    await data.alerts.async_refresh()
+    for coordinator in (*data.journeys.values(), *data.boards.values()):
+        await coordinator.async_config_entry_first_refresh()
+
+
+async def _async_load_timetables(data: TransitCommuteData) -> None:
+    """Load the stored outlines, then start tracking vehicles on them."""
+    await data.timetables.async_sweep_temp()
+    await data.timetables.async_load()
+    await data.timetables.async_prune()
+    # After the stored outlines load, so the first tracking has real stops.
+    # Vehicles are optional and never block setup: async_refresh() swallows errors.
+    await data.vehicles.async_refresh()
+
+
+def _schedule_checks(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
+    """Re-check the key's products daily and the timetables periodically."""
+    data = entry.runtime_data
+
+    async def _async_recheck(_now: datetime) -> None:
+        await async_check_capabilities(hass, entry)
+
+    async def _async_timetable_check(_now: datetime) -> None:
+        data.refresher.check_due()
+
+    for action, interval, name in (
+        (_async_recheck, CAPABILITY_INTERVAL, "transit_commute product re-check"),
+        (_async_timetable_check, TIMETABLE_CHECK_INTERVAL, "transit_commute timetable check"),
+    ):
+        entry.async_on_unload(
+            async_track_time_interval(hass, action, interval, name=name, cancel_on_shutdown=True)
+        )
+    data.refresher.schedule_check(TIMETABLE_SETUP_DELAY)
+
+
+def _reload_on_subentry_change(entry: TransitCommuteConfigEntry) -> None:
+    """Reload when a sub-entry is added, removed or edited, not on other updates."""
+    subentries = _subentry_state(entry)
+
+    async def _async_entry_updated(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
+        if _subentry_state(entry) != subentries:
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -99,105 +201,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: TransitCommuteConfigEntr
     except ProviderError as err:
         raise ConfigEntryNotReady(str(err)) from err
 
-    data = TransitCommuteData(
-        provider,
-        check.available,
-        AlertsCoordinator(
-            hass,
-            entry,
-            provider,
-            lambda: any(journey.is_active_now() for journey in data.journeys.values()),
-        ),
-        {},
-        {},
-        None,  # type: ignore[arg-type]  # set below, once it can see `data`
-        None,  # type: ignore[arg-type]  # likewise
-        None,  # type: ignore[arg-type]  # likewise
-    )
-    data.timetables = TimetableStore(
-        hass,
-        entry,
-        provider,
-        lambda: [journey.config for journey in data.journeys.values()],
-        lambda: data.capabilities,
-    )
-    entry.runtime_data = data
-    data.journeys = _build_journeys(hass, entry, data.alerts)
-    data.boards = {
-        sid: BoardCoordinator(
-            hass, entry, sid, StopBoardConfig.from_data(sub.data), provider, data.journeys.values
-        )
-        for sid, sub in entry.subentries.items()
-        if sub.subentry_type == SUBENTRY_STOP_BOARD
-    }
-
-    # Alerts first, so the journeys' first snapshots see them. Alerts are
-    # optional: a failed fetch must not hold up the entry.
-    await data.alerts.async_refresh()
-    for coordinator in (*data.journeys.values(), *data.boards.values()):
-        await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = data = _build_runtime(hass, entry, provider, check.available)
+    await _async_first_refresh(data)
     # No entity listens to the alerts; keep them polling for the journeys.
     entry.async_on_unload(data.alerts.async_add_listener(lambda: None))
-
     # Setup has just fetched the products, so raise issues from those (not
     # for products that could not be checked); the daily re-check fetches
     # them again.
     async_update_product_issues(hass, entry, check.unknown)
-
-    async def _async_recheck(_now: datetime) -> None:
-        await async_check_capabilities(hass, entry)
-
-    entry.async_on_unload(
-        async_track_time_interval(
-            hass,
-            _async_recheck,
-            CAPABILITY_INTERVAL,
-            name="transit_commute product re-check",
-            cancel_on_shutdown=True,
-        )
-    )
-
-    await data.timetables.async_sweep_temp()
-    await data.timetables.async_load()
-    await data.timetables.async_prune()
-
-    # After the stored outlines load, so the first tracking has real stops.
-    # Vehicles are optional and never block setup: async_refresh() swallows errors.
-    data.vehicles = VehiclesCoordinator(
-        hass,
-        entry,
-        provider,
-        lambda: data.journeys,
-        data.timetables,
-        lambda: data.capabilities,
-    )
-    await data.vehicles.async_refresh()
-
-    # Debounced: a quick run of sub-entry edits reloads the entry each time,
-    # and a reload cancels the pending check before any download starts.
-    data.refresher = TimetableRefresher(hass, entry, data.timetables)
-    data.refresher.schedule_check(TIMETABLE_SETUP_DELAY)
-
-    async def _async_timetable_check(_now: datetime) -> None:
-        data.refresher.check_due()
-
-    entry.async_on_unload(
-        async_track_time_interval(
-            hass,
-            _async_timetable_check,
-            TIMETABLE_CHECK_INTERVAL,
-            name="transit_commute timetable check",
-            cancel_on_shutdown=True,
-        )
-    )
-
-    subentries = _subentry_state(entry)
-
-    async def _async_entry_updated(hass: HomeAssistant, entry: TransitCommuteConfigEntry) -> None:
-        if _subentry_state(entry) != subentries:
-            hass.config_entries.async_schedule_reload(entry.entry_id)
-
-    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+    await _async_load_timetables(data)
+    _schedule_checks(hass, entry)
+    _reload_on_subentry_change(entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
