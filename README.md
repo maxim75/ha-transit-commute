@@ -28,7 +28,7 @@ Missing optional products never fail setup. The integration shows a repair notic
 
 On the integration's page, use **Add journey** or **Add stop board**.
 
-- **Journey**: choose the origin (search by name, or stops near a home zone) and the destination. The integration plans one trip and offers the lines it found; untick any you do not use. Then set the walk time, active days and window (for example 07:00 to 09:30), an optional owner (a person entity, used to estimate your walk) and an optional start zone. Windows must end after they start.
+- **Journey**: choose the origin and the destination. Type part of a name (for example `Town H`) or search near a home zone; results cover train, metro, light rail, ferry and bus stops, each labelled with the transport that serves it (`Town Hall Station, Sydney · Train, Metro, Bus`). Not the one you want? Change the name on the results page and submit to search again. The integration plans one trip and offers the lines it found; untick any you do not use. Then set the walk time, active days and window (for example 07:00 to 09:30), an optional owner (a person entity, used to estimate your walk) and an optional start zone. Windows must end after they start.
 - **Return trip**: tick "add return trip" while adding a journey. It creates the reverse journey with its own name, walk time and window, linked to the first one.
 - **Stop board**: pick a stop and optionally filter by line. A board polls only while a dashboard card is showing it, or while an active journey starts at that stop.
 

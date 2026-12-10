@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigSubentryFlow,
+    SubentryFlowResult,
 )
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -21,12 +22,26 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from ..models import LineRef, Place
+from ..models import LineRef, Mode, Place
 from ..providers import Provider, ProviderError
 from ..runtime import TransitCommuteConfigEntry
 from ..schedule import WEEKDAYS
 
 HOME = "zone.home"
+# Search results to offer: enough to cover a busy name, e.g. every "Town Hall" stop.
+SEARCH_LIMIT = 20
+
+# How each mode reads next to a stop name, in the order they are listed.
+MODE_LABELS: dict[Mode, str] = {
+    Mode.TRAIN: "Train",
+    Mode.METRO: "Metro",
+    Mode.LIGHT_RAIL: "Light rail",
+    Mode.FERRY: "Ferry",
+    Mode.BUS: "Bus",
+    Mode.COACH: "Coach",
+    Mode.SCHOOL_BUS: "School bus",
+    Mode.ON_DEMAND: "On demand",
+}
 NEAR_HOME = "home"
 
 
@@ -44,6 +59,12 @@ def minutes(maximum: int) -> NumberSelector:
     return NumberSelector(
         NumberSelectorConfig(min=0, max=maximum, step=1, mode=NumberSelectorMode.BOX)
     )
+
+
+def place_label(place: Place) -> str:
+    """A stop's name with the modes serving it, e.g. "Town Hall Station · Train, Bus"."""
+    modes = [label for mode, label in MODE_LABELS.items() if mode in place.modes]
+    return f"{place.name} · {', '.join(modes)}" if modes else place.name
 
 
 def window_errors(user_input: dict[str, Any]) -> dict[str, str]:
@@ -122,6 +143,10 @@ def allowed_lines(selected: list[str], offered: dict[str, str]) -> list[str]:
 class StopSubentryFlow(ConfigSubentryFlow):
     """Shared helpers: provider access and stop search."""
 
+    _results: dict[str, Place]
+    # The name searched for the results now held; None after a nearby search.
+    _query: str | None = None
+
     @property
     def _provider(self) -> Provider:
         entry: TransitCommuteConfigEntry = self._get_entry()  # type: ignore[assignment]
@@ -175,17 +200,51 @@ class StopSubentryFlow(ConfigSubentryFlow):
                     return [], "no_stops"
                 places = await self._provider.async_nearby_stops(*coords)
             else:
-                places = await self._provider.async_search_stops(query)
+                places = await self._provider.async_search_stops(query, limit=SEARCH_LIMIT)
         except ProviderError:
             return [], "cannot_connect"
         return (places, None) if places else ([], "no_stops")
 
-    @staticmethod
-    def _pick_schema(places: list[Place]) -> vol.Schema:
-        return vol.Schema(
+    async def _async_search_into(self, user_input: dict[str, Any]) -> str | None:
+        """Search and keep the results to pick from; return an error key, if any."""
+        places, error = await self._search(user_input)
+        if error is None:
+            self._results = {p.id: p for p in places}
+            near = user_input.get("near")
+            self._query = None if near else (user_input.get("query") or "").strip()
+        return error
+
+    async def _async_pick(self, user_input: dict[str, Any]) -> tuple[Place | None, dict[str, str]]:
+        """Handle a pick form: a new search term searches again, else take the ticked stop."""
+        query = (user_input.get("query") or "").strip()
+        if query and query != self._query:
+            error = await self._async_search_into({"query": query})
+            return None, ({"base": error} if error else {})
+        stop = user_input.get("stop")
+        if stop in self._results:
+            return self._results[stop], {}
+        return None, {"base": "stop_required"}
+
+    def _pick_form(
+        self, step_id: str, errors: dict[str, str] | None = None, query: str | None = None
+    ) -> SubentryFlowResult:
+        """The results, labelled with their modes, and a box to search again."""
+        options = [
+            SelectOptionDict(value=p.id, label=place_label(p)) for p in self._results.values()
+        ]
+        schema = vol.Schema(
             {
-                vol.Required("stop"): select(
-                    [SelectOptionDict(value=p.id, label=p.name) for p in places]
-                )
+                vol.Optional("stop"): SelectSelector(
+                    SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+                ),
+                vol.Optional("query"): TextSelector(),
             }
+        )
+        query = query or self._query
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {"query": query} if query else {}
+            ),
+            errors=errors or {},
         )

@@ -539,3 +539,113 @@ async def test_reconfigure_merges_refs_new_wins(hass, loaded_entry_with_journey,
         {"mode": "bus", "line": "X", "line_id": "nsw:11"},
         {"mode": "bus", "line": "440", "line_id": "nsw:74440"},
     ]
+
+
+# --- typeahead-style search -------------------------------------------------
+
+TOWN_HALL_STATION = Place(
+    "10101101", "Town Hall Station, Sydney", modes=(Mode.BUS, Mode.TRAIN, Mode.METRO)
+)
+TOWN_HALL_LR = Place("2000449", "Town Hall Light Rail, Sydney", modes=(Mode.LIGHT_RAIL,))
+
+
+def _pick_options(result):
+    field = next(k for k in result["data_schema"].schema if k == "stop")
+    return result["data_schema"].schema[field].config["options"]
+
+
+def _suggested_query(result):
+    field = next(k for k in result["data_schema"].schema if k == "query")
+    return (field.description or {}).get("suggested_value")
+
+
+async def test_partial_name_lists_every_mode_labelled(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [TOWN_HALL_STATION, TOWN_HALL_LR, RAILWAY]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"query": "Town H"})
+    assert r["step_id"] == "origin_pick"
+    assert _pick_options(r) == [
+        {"value": "10101101", "label": "Town Hall Station, Sydney · Train, Metro, Bus"},
+        {"value": "2000449", "label": "Town Hall Light Rail, Sydney · Light rail"},
+        {"value": "200812", "label": "Railway Square"},  # no modes known: name only
+    ]
+    assert _suggested_query(r) == "Town H"
+    call = next(c for c in fake_provider.calls if c[0] == "async_search_stops")
+    assert call[1] == ("Town H",)
+    assert call[2] == {"limit": 20}
+
+
+async def test_pick_step_searches_again_with_a_new_name(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"query": "rail"})
+    fake_provider.stops = [TOWN_HALL_STATION, TOWN_HALL_LR]
+    r = await configure(hass, r, {"query": "Town H"})
+    assert r["step_id"] == "origin_pick"
+    assert not r["errors"]
+    assert [o["value"] for o in _pick_options(r)] == ["10101101", "2000449"]
+    assert _suggested_query(r) == "Town H"
+    # The same name with a stop ticked picks it.
+    r = await configure(hass, r, {"query": "Town H", "stop": "2000449"})
+    assert r["step_id"] == "destination"
+
+
+async def test_pick_step_needs_a_stop_or_a_new_name(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"query": "rail"})
+    r = await configure(hass, r, {"query": "rail"})
+    assert r["step_id"] == "origin_pick"
+    assert r["errors"] == {"base": "stop_required"}
+
+
+async def test_pick_step_failed_search_keeps_results(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"query": "rail"})
+    fake_provider.stops = []
+    r = await configure(hass, r, {"query": "zzz"})
+    assert r["errors"] == {"base": "no_stops"}
+    assert [o["value"] for o in _pick_options(r)] == ["200812"]
+    assert _suggested_query(r) == "zzz"  # the typed name stays to edit
+    r = await configure(hass, r, {"query": "rail", "stop": "200812"})
+    assert r["step_id"] == "destination"
+
+
+async def test_destination_pick_searches_again(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"query": "rail"})
+    r = await configure(hass, r, {"stop": "200812"})
+    r = await configure(hass, r, {"query": "tow"})
+    fake_provider.stops = [TOWN_HALL_LR]
+    r = await configure(hass, r, {"query": "Town H"})
+    assert r["step_id"] == "destination_pick"
+    assert _pick_options(r) == [
+        {"value": "2000449", "label": "Town Hall Light Rail, Sydney · Light rail"}
+    ]
+
+
+async def test_board_pick_searches_again(hass, loaded_entry, fake_provider):
+    fake_provider.stops = [RAILWAY]
+    r = await start_flow(hass, loaded_entry, "stop_board")
+    r = await configure(hass, r, {"query": "rail"})
+    assert r["step_id"] == "pick"
+    fake_provider.stops = [TOWN_HALL_STATION]
+    r = await configure(hass, r, {"query": "Town H"})
+    assert r["step_id"] == "pick"
+    assert _pick_options(r)[0]["label"] == "Town Hall Station, Sydney · Train, Metro, Bus"
+    r = await configure(hass, r, {"query": "Town H"})
+    assert r["errors"] == {"base": "stop_required"}
+
+
+async def test_nearby_pick_has_empty_search_box(hass, loaded_entry, fake_provider):
+    hass.states.async_set("zone.home", "0", {"latitude": -33.88, "longitude": 151.2})
+    fake_provider.nearby = [TOWN_HALL_LR]
+    r = await start_journey_flow(hass, loaded_entry)
+    r = await configure(hass, r, {"near": "home"})
+    assert r["step_id"] == "origin_pick"
+    assert _suggested_query(r) is None
+    fake_provider.stops = [RAILWAY]
+    r = await configure(hass, r, {"query": "rail"})
+    assert [o["value"] for o in _pick_options(r)] == ["200812"]

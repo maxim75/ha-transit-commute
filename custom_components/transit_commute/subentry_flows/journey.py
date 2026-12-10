@@ -68,9 +68,7 @@ class JourneySubentryFlow(StopSubentryFlow):
             return self.async_abort(reason="entry_not_loaded")
         errors: dict[str, str] = {}
         if user_input is not None:
-            places, error = await self._search(user_input)
-            if error is None:
-                self._results = {p.id: p for p in places}
+            if (error := await self._async_search_into(user_input)) is None:
                 return await self.async_step_origin_pick()
             errors["base"] = error
         return self.async_show_form(
@@ -82,13 +80,14 @@ class JourneySubentryFlow(StopSubentryFlow):
     async def async_step_origin_pick(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Pick the origin stop."""
-        if user_input is not None:
-            self._origin = self._results[user_input["stop"]]
-            return await self.async_step_destination()
-        return self.async_show_form(
-            step_id="origin_pick", data_schema=self._pick_schema(list(self._results.values()))
-        )
+        """Pick the origin stop, or search again."""
+        if user_input is None:
+            return self._pick_form("origin_pick")
+        place, errors = await self._async_pick(user_input)
+        if place is None:
+            return self._pick_form("origin_pick", errors, user_input.get("query"))
+        self._origin = place
+        return await self.async_step_destination()
 
     async def async_step_destination(
         self, user_input: dict[str, Any] | None = None
@@ -96,9 +95,7 @@ class JourneySubentryFlow(StopSubentryFlow):
         """Search for the destination."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            places, error = await self._search({"query": user_input["query"]})
-            if error is None:
-                self._results = {p.id: p for p in places}
+            if (error := await self._async_search_into({"query": user_input["query"]})) is None:
                 return await self.async_step_destination_pick()
             errors["base"] = error
         return self.async_show_form(
@@ -112,28 +109,24 @@ class JourneySubentryFlow(StopSubentryFlow):
     async def async_step_destination_pick(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Pick the destination, then look up the lines that serve the trip."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            destination = self._results[user_input["stop"]]
-            assert self._origin is not None
-            try:
-                options = await self._provider.async_plan(self._origin.id, destination.id)
-            except ProviderError:
-                errors["base"] = "cannot_connect"
-            else:
-                self._destination = destination
-                self._line_labels = lines_from_options(options)
-                self._line_refs = line_refs_from_options(options)
-                if self._line_labels:
-                    return await self.async_step_lines()
-                self._allowed_lines = []
-                return await self.async_step_details()
-        return self.async_show_form(
-            step_id="destination_pick",
-            data_schema=self._pick_schema(list(self._results.values())),
-            errors=errors,
-        )
+        """Pick the destination, or search again; then look up the lines that serve the trip."""
+        if user_input is None:
+            return self._pick_form("destination_pick")
+        destination, errors = await self._async_pick(user_input)
+        if destination is None:
+            return self._pick_form("destination_pick", errors, user_input.get("query"))
+        assert self._origin is not None
+        try:
+            options = await self._provider.async_plan(self._origin.id, destination.id)
+        except ProviderError:
+            return self._pick_form("destination_pick", {"base": "cannot_connect"})
+        self._destination = destination
+        self._line_labels = lines_from_options(options)
+        self._line_refs = line_refs_from_options(options)
+        if self._line_labels:
+            return await self.async_step_lines()
+        self._allowed_lines = []
+        return await self.async_step_details()
 
     async def async_step_lines(
         self, user_input: dict[str, Any] | None = None

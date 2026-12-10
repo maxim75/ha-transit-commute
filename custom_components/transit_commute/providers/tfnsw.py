@@ -155,6 +155,12 @@ def _mode_of(t: Transport) -> Mode:
     return _MODES.get(t.mode, Mode.OTHER)
 
 
+def _stop_modes(product_classes: Collection[int]) -> tuple[Mode, ...]:
+    """The modes serving a stop, from its product classes; distinct, in input order."""
+    modes = (_MODES.get(TransportMode.from_class(c)) for c in product_classes)
+    return tuple(dict.fromkeys(m for m in modes if m is not None and m is not Mode.WALK))
+
+
 def _place(stop: Stop | Location) -> Place:
     coord = stop.coord
     return Place(
@@ -162,6 +168,7 @@ def _place(stop: Stop | Location) -> Place:
         name=stop.name,
         latitude=coord.latitude if coord else None,
         longitude=coord.longitude if coord else None,
+        modes=_stop_modes(getattr(stop, "modes", None) or ()),
     )
 
 
