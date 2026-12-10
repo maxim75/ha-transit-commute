@@ -293,7 +293,7 @@ async def test_too_large_bundle_is_not_retried(hass, fake_provider, freezer):
 
 
 async def test_gaining_route_shapes_runs_due_check(hass, fake_provider, freezer):
-    from custom_components.transit_commute.coordinator import async_check_capabilities
+    from custom_components.transit_commute.capabilities import async_check_capabilities
     from custom_components.transit_commute.models import Capability
 
     _timetable_provider(fake_provider)
