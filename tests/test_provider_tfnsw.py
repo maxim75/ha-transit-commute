@@ -553,3 +553,39 @@ async def test_read_outlines_route_keeps_every_matching_line(hass, tmp_path):
     out = await p.async_read_outlines(make_gtfs_zip(tmp_path), [REF_422, variant])
     o = next(o for o in out if o.route_id == "R422a")
     assert o.line_ids == frozenset({"nsw:2459", "nsw:9999"})
+
+
+async def test_search_labels_stop_modes(hass):
+    locs = [
+        Location.from_dict(
+            {"id": "1", "name": "Town Hall Station", "type": "stop", "modes": [1, 2, 5, 5, 99]}
+        ),
+        Location.from_dict({"id": "2", "name": "Town Hall LR", "type": "stop", "modes": [4]}),
+        Location.from_dict({"id": "3", "name": "Nowhere", "type": "stop"}),
+    ]
+    p, stub = provider(hass, find_stop=locs)
+    places = await p.async_search_stops("Town H", limit=20)
+    assert [pl.modes for pl in places] == [
+        (Mode.TRAIN, Mode.METRO, Mode.BUS),
+        (Mode.LIGHT_RAIL,),
+        (),
+    ]
+    assert stub.calls["find_stop"][-1][0] == "Town H"
+    # Modes are for picking only: they are not stored.
+    assert "modes" not in places[0].to_dict()
+
+
+async def test_nearby_reads_modes_from_mot_list(hass):
+    locs = [
+        Location.from_dict(
+            {
+                "id": "1",
+                "name": "Circular Quay",
+                "type": "stop",
+                "properties": {"STOP_MOT_LIST": "9,1"},
+            }
+        )
+    ]
+    p, _ = provider(hass, find_nearby=locs)
+    (place,) = await p.async_nearby_stops(-33.86, 151.21)
+    assert place.modes == (Mode.FERRY, Mode.TRAIN)

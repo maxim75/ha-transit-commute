@@ -30,9 +30,7 @@ class StopBoardSubentryFlow(StopSubentryFlow):
             return self.async_abort(reason="entry_not_loaded")
         errors: dict[str, str] = {}
         if user_input is not None:
-            places, error = await self._search(user_input)
-            if error is None:
-                self._results = {p.id: p for p in places}
+            if (error := await self._async_search_into(user_input)) is None:
                 return await self.async_step_pick()
             errors["base"] = error
         return self.async_show_form(
@@ -42,25 +40,21 @@ class StopBoardSubentryFlow(StopSubentryFlow):
         )
 
     async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Pick the stop, then look up the lines that serve it."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            stop = self._results[user_input["stop"]]
-            try:
-                departures = await self._provider.async_departures(stop.id)
-            except ProviderError:
-                errors["base"] = "cannot_connect"
-            else:
-                self._stop = stop
-                self._line_labels = lines_from_departures(departures)
-                if self._line_labels:
-                    return await self.async_step_lines()
-                return await self.async_step_name()
-        return self.async_show_form(
-            step_id="pick",
-            data_schema=self._pick_schema(list(self._results.values())),
-            errors=errors,
-        )
+        """Pick the stop, or search again; then look up the lines that serve it."""
+        if user_input is None:
+            return self._pick_form("pick")
+        stop, errors = await self._async_pick(user_input)
+        if stop is None:
+            return self._pick_form("pick", errors, user_input.get("query"))
+        try:
+            departures = await self._provider.async_departures(stop.id)
+        except ProviderError:
+            return self._pick_form("pick", {"base": "cannot_connect"})
+        self._stop = stop
+        self._line_labels = lines_from_departures(departures)
+        if self._line_labels:
+            return await self.async_step_lines()
+        return await self.async_step_name()
 
     async def async_step_lines(
         self, user_input: dict[str, Any] | None = None

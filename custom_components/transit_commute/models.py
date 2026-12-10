@@ -57,6 +57,8 @@ class Place:
     name: str
     latitude: float | None = None
     longitude: float | None = None
+    # Modes serving the stop, from a search; shown when picking, not stored.
+    modes: tuple[Mode, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable dict."""

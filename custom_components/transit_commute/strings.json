@@ -39,7 +39,7 @@
       "step": {
         "user": {
           "title": "Where does the journey start?",
-          "description": "Search by name, or choose a place to search near.",
+          "description": "Type part of a stop name, like \"Town H\", or choose a place to search near.",
           "data": {
             "query": "Stop name",
             "near": "Search near"
@@ -47,20 +47,25 @@
         },
         "origin_pick": {
           "title": "Choose the starting stop",
+          "description": "Each stop shows the transport that serves it. Pick one, or change the name and submit to search again.",
           "data": {
-            "stop": "Stop"
+            "stop": "Stop",
+            "query": "Search again"
           }
         },
         "destination": {
           "title": "Where does it end?",
           "data": {
             "query": "Stop name"
-          }
+          },
+          "description": "Type part of a stop name, like \"Central\"."
         },
         "destination_pick": {
           "title": "Choose the destination stop",
+          "description": "Each stop shows the transport that serves it. Pick one, or change the name and submit to search again.",
           "data": {
-            "stop": "Stop"
+            "stop": "Stop",
+            "query": "Search again"
           }
         },
         "lines": {
@@ -113,7 +118,8 @@
         "cannot_connect": "Could not reach Transport for NSW.",
         "no_stops": "No stops found.",
         "query_required": "Enter a stop name or choose a place to search near.",
-        "window_order": "The window must end after it starts."
+        "window_order": "The window must end after it starts.",
+        "stop_required": "Choose a stop, or enter a name to search again."
       },
       "abort": {
         "reconfigure_successful": "Settings updated.",
@@ -128,7 +134,7 @@
       "step": {
         "user": {
           "title": "Find the stop",
-          "description": "Search by name, or choose a place to search near.",
+          "description": "Type part of a stop name, like \"Town H\", or choose a place to search near.",
           "data": {
             "query": "Stop name",
             "near": "Search near"
@@ -136,8 +142,10 @@
         },
         "pick": {
           "title": "Choose the stop",
+          "description": "Each stop shows the transport that serves it. Pick one, or change the name and submit to search again.",
           "data": {
-            "stop": "Stop"
+            "stop": "Stop",
+            "query": "Search again"
           }
         },
         "lines": {
@@ -164,7 +172,8 @@
       "error": {
         "cannot_connect": "Could not reach Transport for NSW.",
         "no_stops": "No stops found.",
-        "query_required": "Enter a stop name or choose a place to search near."
+        "query_required": "Enter a stop name or choose a place to search near.",
+        "stop_required": "Choose a stop, or enter a name to search again."
       },
       "abort": {
         "reconfigure_successful": "Settings updated.",
